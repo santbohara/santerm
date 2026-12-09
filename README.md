@@ -2,92 +2,80 @@
 
 # SanTerm
 
-A fast, modern SSH terminal with a built-in SFTP file explorer. Think MobaXterm's layout (saved sessions on the left, tabs on top, a file browser beside the terminal) without the dated look.
+An SSH terminal with a built-in file explorer. Open a server, run commands and move files in one window, on Windows, macOS and Linux.
 
-Built with **Tauri 2**: a Rust backend ([russh](https://github.com/Eugeny/russh) for SSH and SFTP) and a React + [xterm.js](https://xtermjs.org) interface in the system webview. No bundled Chromium and no Node at runtime, so installers are a few MB.
+![SanTerm showing a terminal next to the file explorer](docs/screenshot.png)
 
-Runs on Windows, macOS and Linux.
+<sub>Screenshot with demo data.</sub>
 
-## What it does
+## Features
 
-- **SSH sessions in tabs.** Password, private key (with passphrase) or SSH agent sign-in. Keyboard-interactive password prompts work too.
-- **File explorer per session.** Browse, upload, download, rename, delete and create folders over SFTP. Drag files onto the window to upload. Folders transfer recursively with progress and cancel.
-- **Saved sessions** with groups, colours and a quick-connect prompt (`user@host:port`).
-- **Recent connections.** Every server you connect to without saving it is remembered (newest first, last 50), so it survives closing the tab and restarting the app. Reconnect with a double-click, or use the save icon to keep it. Only the address and sign-in method are stored, never a password; save the session if you want SanTerm to remember one.
-- **Host-key verification.** The first connection to a server asks you to trust its fingerprint. A changed key shows a clear warning and defaults to cancelling.
-- **Everything SanTerm saves is encrypted** (sessions, passwords, recent connections, trusted hosts) in one vault file, with XChaCha20-Poly1305. The key sits in your OS keychain, or behind an optional **master password** (Argon2id) that locks the app, also after a set idle time. See [SECURITY.md](SECURITY.md) for exactly what that does and doesn't protect against.
-- Terminal search, copy/paste, text zoom, light and dark themes.
-- A compact one-row header: tabs double as the title bar. Windows and Linux use a frameless window with built-in minimise/maximise/close buttons; macOS keeps its native traffic lights (see `src-tauri/tauri.macos.conf.json`).
+- **Tabs.** One tab per connection. Sign in with a password, a private key (with passphrase) or your SSH agent.
+- **File explorer.** Browse the server beside the terminal. Upload, download, rename, delete and create folders. Drag files onto the window to upload. Folders transfer with progress and can be cancelled.
+- **Saved sessions.** Keep your servers in named groups with colours, or type `user@host:port` to connect right away.
+- **Recent connections.** Servers you connect to without saving are remembered, so you can reconnect with a double-click. SanTerm stores only the address and sign-in method for these, never a password.
+- **Safe by default.** The first connection to a server asks you to confirm its fingerprint, and a changed fingerprint shows a clear warning.
+- **Encrypted storage.** Everything SanTerm saves is encrypted. You can also add a master password and an automatic lock. See [Your data](#your-data).
+- **Terminal comforts.** Search, copy and paste, text zoom, and light and dark themes.
 
-### Shortcuts
+## Install
+
+Installers for Windows, macOS and Linux are published on the [Releases](https://github.com/santbohara/santerm/releases) page. If there is no release for your system yet, [build it from source](#build-from-source).
+
+- **macOS:** builds are not signed yet, so macOS warns the first time you open the app. You can allow it in System Settings under Privacy & Security.
+- **Linux:** needs WebKitGTK 4.1, which most current distributions include.
+
+## Getting started
+
+1. Type `user@host` (or `user@host:port`) on the start screen and press Enter, or choose **+** to create a saved session.
+2. Confirm the server's fingerprint the first time, then enter your password or choose a key.
+3. Open the folder icon in the left bar to browse files on the server.
+
+When a session ends or fails to connect, press **R** to reconnect or **Enter** to close its tab.
+
+### Keyboard shortcuts
 
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | New session | Ctrl+Shift+T | ⌘T |
 | Close tab | Ctrl+Shift+W | ⌘W |
 | Find in terminal | Ctrl+Shift+F | ⌘F |
-| Toggle sidebar | Ctrl+Shift+B | ⌘B |
+| Show or hide the sidebar | Ctrl+Shift+B | ⌘B |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | same |
 | Copy / paste | Ctrl+Shift+C / Ctrl+Shift+V | ⌘C / ⌘V |
 | Text size | Ctrl+= / Ctrl+- / Ctrl+0 | ⌘= / ⌘- / ⌘0 |
 
-When a session has ended or failed to connect, press **R** to reconnect or **Enter** to close its tab.
+On Windows and Linux the shortcuts use Ctrl+Shift so they don't clash with shell keys such as Ctrl+W.
 
-On Windows and Linux the app shortcuts use Ctrl+Shift so they never collide with shell keys such as Ctrl+W or Ctrl+B.
+## Your data
 
-## Develop
+- Sessions, saved passwords, recent connections and trusted servers are kept in one encrypted file on your computer.
+- By default the key is held by your operating system's keychain. You can add a master password instead, which also lets SanTerm lock itself after a time you choose.
+- If your system has no keychain, SanTerm asks you to choose a master password, or lets you continue without saving anything.
+- SanTerm has no analytics and no update checks. It only connects to the servers you tell it to.
+- Pasted text has hidden control characters removed. A multi-line paste asks for confirmation unless the program in the terminal handles pastes safely.
 
-Prerequisites: [Node 20+](https://nodejs.org), [Rust](https://rustup.rs), plus per OS:
+[SECURITY.md](SECURITY.md) explains what this protects against and what it doesn't, and how to report a problem.
+
+## Not supported yet
+
+Jump hosts and port forwarding, X11 forwarding, importing `~/.ssh/config`, two-step sign-in prompts, and resuming interrupted transfers. Uploads replace a file with the same name on the server without asking.
+
+## Build from source
+
+You need [Node.js](https://nodejs.org) 20 or newer and [Rust](https://rustup.rs), plus:
 
 - **Linux:** `sudo apt install build-essential libwebkit2gtk-4.1-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev`
-- **macOS:** Xcode command line tools (`xcode-select --install`). macOS 12 or newer.
-- **Windows:** Visual Studio Build Tools with the C++ workload. WebView2 ships with Windows 10/11.
+- **macOS:** Xcode command line tools (`xcode-select --install`), macOS 12 or newer.
+- **Windows:** Visual Studio Build Tools with the C++ workload. WebView2 comes with Windows 10 and 11.
 
 ```bash
 npm install
-npm run tauri dev      # run with hot reload
-npm run tauri build    # produce an installer for this OS
+npm run tauri build
 ```
 
-Tauri can't cross-compile between operating systems. [`.github/workflows/release.yml`](.github/workflows/release.yml) builds Windows, Linux and macOS (Apple Silicon and Intel) installers on GitHub runners; run it from the Actions tab or push a `v*` tag. macOS builds are unsigned unless you add the Apple secrets listed in the workflow, so Gatekeeper will warn on first launch.
+The installer is written to `src-tauri/target/release/bundle/`.
 
-## Layout
+## Contributing
 
-```
-src/                 React UI
-  lib/api.ts         typed wrappers over the Rust commands
-  lib/types.ts       the UI <-> Rust contract (mirrors src-tauri/src/model.rs)
-  lib/terminals.ts   xterm.js instances (outside React, so background tabs keep scrollback)
-  components/        tabs, sidebar panels, terminal, file explorer, dialogs
-src-tauri/src/
-  ssh.rs             connect, host keys, auth, shell pump
-  sftp.rs            listing, rename, mkdir, safe recursive delete
-  transfer.rs        uploads and downloads with progress and cancel
-  vault.rs           the encrypted file format (XChaCha20-Poly1305, Argon2id)
-  store.rs           saved data on top of the vault: lock/unlock, migration, secrets
-  keystore.rs        where the vault key lives (OS keychain)
-  commands.rs        the #[tauri::command] surface
-  e2e_tests.rs       end-to-end tests against a real sshd
-```
-
-## Tests
-
-```bash
-npm run typecheck
-cd src-tauri && cargo test
-```
-
-The crypto, storage and download-safety tests need nothing else. The end-to-end tests drive the real SSH and SFTP code against a real OpenSSH server and are skipped unless these variables are set (see the header of [`src-tauri/src/e2e_tests.rs`](src-tauri/src/e2e_tests.rs)): `SANTERM_E2E_PORT`, `SANTERM_E2E_KEY`, `SANTERM_E2E_ENC_KEY`, `SANTERM_E2E_BAD_KEY`, `SANTERM_E2E_HOST_FP`. The server must run as the same user as the tests.
-
-## Security
-
-`cargo audit` and `npm audit` run in CI on every push and weekly ([`audit.yml`](.github/workflows/audit.yml)); to run them yourself:
-
-```bash
-npm audit
-cargo install cargo-audit --locked && (cd src-tauri && cargo audit)
-```
-
-## Not yet supported
-
-Jump hosts and port forwarding, X11 forwarding, `~/.ssh/config` import, multi-factor (non-password) keyboard-interactive prompts, and resuming interrupted transfers. Uploads overwrite an existing remote file of the same name without asking.
+Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers running the app, the project layout and the tests.
