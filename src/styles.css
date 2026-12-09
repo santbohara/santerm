@@ -563,6 +563,8 @@ kbd {
   display: flex;
   align-items: center;
   gap: 10px;
+  /* Name and host lines plus padding, so one-line rows are as tall as the rest. */
+  min-height: 48px;
   padding: 6px 8px;
   border-radius: var(--radius-m);
   cursor: default;
@@ -1545,7 +1547,8 @@ kbd {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
-.input:disabled {
+.input:disabled,
+.input[readonly] {
   opacity: 0.5;
 }
 .check {

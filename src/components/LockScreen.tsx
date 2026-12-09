@@ -5,6 +5,7 @@ import { confirmAction } from "../lib/dialogs";
 import { errorText } from "../lib/format";
 import { isMac } from "../lib/platform";
 import { useStore } from "../lib/store";
+import { useFieldError } from "../lib/useFieldError";
 import { applyVault } from "../lib/vault";
 import logo from "../../branding/logo.svg";
 import { WindowControls } from "./WindowControls";
@@ -32,7 +33,9 @@ export function LockScreen() {
   const root = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    (document.activeElement as HTMLElement | null)?.blur?.();
+    // Take the keyboard from whatever is behind, but not from the field in here.
+    const active = document.activeElement as HTMLElement | null;
+    if (active && !root.current?.contains(active)) active.blur();
     const block = (e: Event) => {
       const target = e.target as Element | null;
       if (target?.closest?.(".lockscreen, .modal")) return;
@@ -50,7 +53,13 @@ export function LockScreen() {
         <div className="drag-fill" data-tauri-drag-region />
         {!isMac && <WindowControls />}
       </div>
-      <div className="lock-body">
+      {/* A click on the background must not take the keyboard out of the field. */}
+      <div
+        className="lock-body"
+        onMouseDown={(e) => {
+          if (!(e.target as Element).closest("input, button")) e.preventDefault();
+        }}
+      >
         <div className="lock-stack">
           <img className="lock-logo" src={logo} alt="" width={64} height={64} draggable={false} />
           <div className="lock-card">
@@ -86,7 +95,7 @@ function Opening() {
 
 function Unlock() {
   const [password, setPassword] = useState("");
-  const [error, setError] = useState("");
+  const { error, setError, field } = useFieldError();
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -109,6 +118,7 @@ function Unlock() {
       <p className="muted">Enter your master password to open your saved sessions.</p>
       <form className="lock-form" onSubmit={submit}>
         <input
+          ref={field}
           className="input"
           type="password"
           autoFocus
@@ -117,7 +127,7 @@ function Unlock() {
           aria-label="Master password"
           placeholder="Master password"
           value={password}
-          disabled={busy}
+          readOnly={busy}
           onChange={(e) => setPassword(e.target.value)}
         />
         {error && (
@@ -136,7 +146,7 @@ function Unlock() {
 function Setup({ why }: { why?: string }) {
   const [password, setPassword] = useState("");
   const [again, setAgain] = useState("");
-  const [error, setError] = useState("");
+  const { error, setError, field } = useFieldError();
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -190,6 +200,7 @@ function Setup({ why }: { why?: string }) {
       {why && <p className="faint small">Keychain: {why}</p>}
       <form className="lock-form" onSubmit={submit}>
         <input
+          ref={field}
           className="input"
           type="password"
           autoFocus
@@ -197,7 +208,7 @@ function Setup({ why }: { why?: string }) {
           aria-label="New master password"
           placeholder={`Master password (${MIN_PASSWORD}+ characters)`}
           value={password}
-          disabled={busy}
+          readOnly={busy}
           onChange={(e) => setPassword(e.target.value)}
         />
         <input
@@ -207,7 +218,7 @@ function Setup({ why }: { why?: string }) {
           aria-label="Repeat the master password"
           placeholder="Repeat the password"
           value={again}
-          disabled={busy}
+          readOnly={busy}
           onChange={(e) => setAgain(e.target.value)}
         />
         {error && (

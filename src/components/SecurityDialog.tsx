@@ -4,6 +4,7 @@ import { api } from "../lib/api";
 import { toast } from "../lib/dialogs";
 import { errorText } from "../lib/format";
 import { persist, useStore } from "../lib/store";
+import { useFieldError } from "../lib/useFieldError";
 import { applyVault, lockNow } from "../lib/vault";
 import { MIN_PASSWORD, passwordProblem } from "./LockScreen";
 import { Modal } from "./Modal";
@@ -153,7 +154,7 @@ function PasswordForm({
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [again, setAgain] = useState("");
-  const [error, setError] = useState("");
+  const { error, setError, field } = useFieldError();
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -179,24 +180,26 @@ function PasswordForm({
     <form className="sec-form" onSubmit={submit}>
       {askCurrent && (
         <input
+          ref={field}
           className="input"
           type="password"
           autoComplete="current-password"
           aria-label="Current password"
           placeholder="Current password"
           value={current}
-          disabled={busy}
+          readOnly={busy}
           onChange={(e) => setCurrent(e.target.value)}
         />
       )}
       <input
+        ref={askCurrent ? undefined : field}
         className="input"
         type="password"
         autoComplete="new-password"
         aria-label="New password"
         placeholder="New password"
         value={next}
-        disabled={busy}
+        readOnly={busy}
         onChange={(e) => setNext(e.target.value)}
       />
       <input
@@ -206,7 +209,7 @@ function PasswordForm({
         aria-label="Repeat the new password"
         placeholder="Repeat the new password"
         value={again}
-        disabled={busy}
+        readOnly={busy}
         onChange={(e) => setAgain(e.target.value)}
       />
       {error && (
@@ -223,7 +226,7 @@ function PasswordForm({
 
 function CurrentPasswordForm({ submitLabel, onSubmit }: { submitLabel: string; onSubmit: (current: string) => Promise<void> }) {
   const [current, setCurrent] = useState("");
-  const [error, setError] = useState("");
+  const { error, setError, field } = useFieldError();
   const [busy, setBusy] = useState(false);
 
   async function submit(e: FormEvent) {
@@ -242,13 +245,14 @@ function CurrentPasswordForm({ submitLabel, onSubmit }: { submitLabel: string; o
   return (
     <form className="sec-form" onSubmit={submit}>
       <input
+        ref={field}
         className="input"
         type="password"
         autoComplete="current-password"
         aria-label="Current password"
         placeholder="Current password"
         value={current}
-        disabled={busy}
+        readOnly={busy}
         onChange={(e) => setCurrent(e.target.value)}
       />
       {error && (
