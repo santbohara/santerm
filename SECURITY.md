@@ -99,6 +99,12 @@ there are (it is padded to 4 KiB blocks).
   use bracketed paste are not interrupted).
 * **"Open terminal here"** and start folders refuse paths containing control
   characters, which a hostile folder name could use to run commands.
+* **Split view** opens its shells over the one signed-in connection. If the
+  server allows no more, SanTerm signs in again for the rest, reusing a password
+  you typed only while that split is opening.
+* **Type in all panes** is off until you turn it on, marks every pane while it is
+  on, and turns off when you leave the tab, enlarge a pane or lock the app. A
+  terminal's automatic replies to a program are never copied to other panes.
 
 ## The app itself
 

@@ -1,6 +1,7 @@
 import { api } from "./api";
 import { toast } from "./dialogs";
 import { errorText } from "./format";
+import { stopBroadcasts } from "./split";
 import { useStore } from "./store";
 import type { VaultInfo } from "./types";
 
@@ -29,6 +30,7 @@ export function applyVault(info: VaultInfo) {
     if (!wasOpen) void loadData();
     return;
   }
+  stopBroadcasts();
   const s = useStore.getState();
   s.secretPrompt?.resolve(null);
   s.confirm?.resolve(false);

@@ -35,6 +35,9 @@ pub struct Session {
     /// has no host, port or username.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shell: Option<String>,
+    /// Panes the session opens in (2, 4, 6 or 8); unset means one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub split: Option<u8>,
     #[serde(default)]
     pub has_password: bool,
     #[serde(default)]
@@ -96,6 +99,8 @@ pub struct SessionInput {
     pub color: Option<String>,
     #[serde(default)]
     pub shell: Option<String>,
+    #[serde(default)]
+    pub split: Option<u8>,
     pub secrets: Option<SessionSecrets>,
 }
 

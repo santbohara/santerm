@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use russh::client::{self, Handle, KeyboardInteractiveAuthResponse};
@@ -32,9 +32,37 @@ pub struct SshLink {
     handle: Handle<SshHandler>,
     /// Opened on first use.
     sftp: AsyncMutex<Option<Arc<SftpSession>>>,
+    /// Terminals using this connection. It closes when the last one ends.
+    shells: Mutex<usize>,
 }
 
 impl SshLink {
+    /// A new connection, already counting its first terminal.
+    fn new(handle: Handle<SshHandler>) -> Arc<Self> {
+        Arc::new(Self { handle, sftp: AsyncMutex::new(None), shells: Mutex::new(1) })
+    }
+
+    /// Counts another terminal. False once the last one has ended.
+    fn claim(&self) -> bool {
+        let mut shells = self.shells.lock().unwrap();
+        if *shells == 0 {
+            return false;
+        }
+        *shells += 1;
+        true
+    }
+
+    async fn release(&self) {
+        let last = {
+            let mut shells = self.shells.lock().unwrap();
+            *shells -= 1;
+            *shells == 0
+        };
+        if last {
+            let _ = self.handle.disconnect(Disconnect::ByApplication, "", "en").await;
+        }
+    }
+
     pub async fn sftp(&self) -> Result<Arc<SftpSession>> {
         let mut slot = self.sftp.lock().await;
         if let Some(s) = slot.as_ref() {
@@ -301,31 +329,88 @@ async fn connect_inner(
         }
     }
 
-    let link = Arc::new(SshLink { handle, sftp: AsyncMutex::new(None) });
-    let channel = link.handle.channel_open_session().await?;
-    channel
-        .request_pty(false, "xterm-256color", req.cols.max(1), req.rows.max(1), 0, 0, &[])
-        .await?;
-    channel.request_shell(true).await?;
-    if let Some(dir) = target.start_dir.as_deref().filter(|d| !d.trim().is_empty()) {
-        let cmd = format!("cd -- {}\n", shell_quote(dir));
-        channel.data(cmd.as_bytes()).await?;
+    let shell = ShellRequest {
+        conn_id: req.conn_id.clone(),
+        cols: req.cols,
+        rows: req.rows,
+        start_dir: target.start_dir.clone(),
+    };
+    start_shell(&state, SshLink::new(handle), shell, output, closed).await?;
+    Ok(ConnectResult::success(None))
+}
+
+/// Where and how big a new terminal is.
+pub struct ShellRequest {
+    pub conn_id: String,
+    pub cols: u32,
+    pub rows: u32,
+    pub start_dir: Option<String>,
+}
+
+/// Another terminal on the connection that `source_id` already has, so there is
+/// no second sign-in. Fails if that connection has ended, or the server won't
+/// allow another shell on it (OpenSSH's `MaxSessions`).
+pub async fn open_shell(
+    state: Shared,
+    source_id: &str,
+    shell: ShellRequest,
+    output: Output,
+    closed: OnClosed,
+) -> Result<()> {
+    state.store.ensure_usable()?;
+    if let Some(dir) = shell.start_dir.as_deref() {
+        check_start_dir(dir)?;
     }
+    let link = state.conn(source_id)?.link().cloned().filter(|link| link.claim());
+    let link = link.ok_or(AppError::NotConnected)?;
+    start_shell(&state, link, shell, output, closed).await
+}
+
+/// Runs a shell on a new channel. The caller has already counted it on the link.
+async fn start_shell(
+    state: &Shared,
+    link: Arc<SshLink>,
+    shell: ShellRequest,
+    output: Output,
+    closed: OnClosed,
+) -> Result<()> {
+    let opened = tokio::time::timeout(TCP_TIMEOUT, open_channel(&link, &shell))
+        .await
+        .unwrap_or_else(|_| Err(AppError::msg("The server didn't answer.")));
+    let channel = match opened {
+        Ok(channel) => channel,
+        Err(e) => {
+            link.release().await;
+            return Err(e);
+        }
+    };
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
     let conn = Arc::new(Conn::ssh(cmd_tx, link.clone()));
     // Replaces any previous terminal with this id (reconnect).
-    terminal::register(&state, &req.conn_id, conn.clone());
+    terminal::register(state, &shell.conn_id, conn.clone());
 
-    let conn_id = req.conn_id.clone();
+    let state = state.clone();
     tokio::spawn(async move {
         let reason = run_shell(channel, cmd_rx, output).await;
-        terminal::unregister(&state, &conn_id, &conn);
-        let _ = link.handle.disconnect(Disconnect::ByApplication, "", "en").await;
+        terminal::unregister(&state, &shell.conn_id, &conn);
+        link.release().await;
         closed(reason);
     });
+    Ok(())
+}
 
-    Ok(ConnectResult::success(None))
+async fn open_channel(link: &SshLink, shell: &ShellRequest) -> Result<russh::Channel<client::Msg>> {
+    let channel = link.handle.channel_open_session().await?;
+    channel
+        .request_pty(false, "xterm-256color", shell.cols.max(1), shell.rows.max(1), 0, 0, &[])
+        .await?;
+    channel.request_shell(true).await?;
+    if let Some(dir) = shell.start_dir.as_deref().filter(|d| !d.trim().is_empty()) {
+        let cmd = format!("cd -- {}\n", shell_quote(dir));
+        channel.data(cmd.as_bytes()).await?;
+    }
+    Ok(channel)
 }
 
 /// Pumps bytes between the SSH channel and the UI until either side ends.

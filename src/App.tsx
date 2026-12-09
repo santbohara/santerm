@@ -82,7 +82,10 @@ export function App() {
     return () => query.removeEventListener("change", onChange);
   }, []);
 
-  useEffect(() => persist("sidebarOpen", sidebarOpen), [sidebarOpen]);
+  // Hiding it for a crowded split is temporary, so it isn't remembered.
+  useEffect(() => {
+    persist("sidebarOpen", sidebarOpen || useStore.getState().sidebarHiddenForSplit);
+  }, [sidebarOpen]);
 
   // Events from the Rust side: host-key prompts, transfers, files dropped on the window.
   useEffect(() => {
@@ -156,7 +159,7 @@ export function App() {
         case "search":
           return state.activeTabId ? useStore.setState({ searchOpenFor: state.activeTabId }) : undefined;
         case "toggle-sidebar":
-          return useStore.setState({ sidebarOpen: !state.sidebarOpen });
+          return useStore.setState({ sidebarOpen: !state.sidebarOpen, sidebarHiddenForSplit: false });
         case "zoom":
           return fontSizeStore.zoom(action.delta);
       }

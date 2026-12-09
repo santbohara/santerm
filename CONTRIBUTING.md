@@ -22,6 +22,8 @@ src/                 React interface
   lib/api.ts         typed wrappers over the Rust commands
   lib/types.ts       types shared with Rust (mirrors src-tauri/src/model.rs)
   lib/terminals.ts   xterm.js instances, kept outside React so background tabs keep their scrollback
+  lib/connections.ts opening, splitting, reconnecting and closing tabs
+  lib/split.ts       split tabs: layout, zoom and typing in all panes
   components/        tabs, sidebar panels, terminal, file explorer, dialogs
 src-tauri/src/
   terminal.rs        a running terminal, over SSH or on this computer

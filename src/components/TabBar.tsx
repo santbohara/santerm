@@ -1,11 +1,22 @@
 import { useEffect, useRef } from "react";
 import { Loader2, LockKeyhole, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
-import { activateTab, closeTab, openConnection, reconnectTab } from "../lib/connections";
+import {
+  activateTab,
+  closeGroup,
+  focusedPane,
+  hasEnded,
+  openConnection,
+  reconnectGroup,
+  reconnectTab,
+  splitTab,
+} from "../lib/connections";
 import { targetLabel } from "../lib/local";
 import { isMac } from "../lib/platform";
+import { units, unitStatus } from "../lib/split";
 import { useStore, type Tab } from "../lib/store";
 import { lockNow } from "../lib/vault";
 import { useContextMenu } from "./ContextMenu";
+import { splitItems } from "./splitMenu";
 import { ThemeSwitch } from "./ThemeSwitch";
 import { WindowControls } from "./WindowControls";
 
@@ -32,60 +43,74 @@ export function TabBar() {
     // the element carrying the attribute, so tabs and buttons stay clickable).
     <div className={`tabbar${isMac ? " mac" : ""}`} data-tauri-drag-region>
       <div className="tabs" role="tablist" ref={strip}>
-        {tabs.map((tab) => (
-          <div
-            key={tab.id}
-            role="tab"
-            aria-selected={tab.id === activeTabId}
-            tabIndex={0}
-            className="tab"
-            style={tab.color ? { ["--tab-color" as string]: tab.color } : undefined}
-            title={targetLabel(tab.target)}
-            onMouseDown={(e) => {
-              if (e.button === 1) e.preventDefault();
-            }}
-            onAuxClick={(e) => {
-              if (e.button === 1) closeTab(tab.id);
-            }}
-            onClick={() => activateTab(tab.id)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") activateTab(tab.id);
-            }}
-            onContextMenu={(e) =>
-              menu.open(e, [
-                {
-                  label: "Reconnect",
-                  disabled: tab.status === "connecting" || tab.status === "connected",
-                  onClick: () => reconnectTab(tab.id),
-                },
-                {
-                  label: "Duplicate",
-                  onClick: () => openConnection(tab.target, tab.title, tab.color),
-                },
-                { separator: true },
-                { label: "Close", onClick: () => closeTab(tab.id) },
-                {
-                  label: "Close other tabs",
-                  disabled: tabs.length < 2,
-                  onClick: () => tabs.filter((t) => t.id !== tab.id).forEach((t) => closeTab(t.id)),
-                },
-              ])
-            }
-          >
-            <StatusMark status={tab.status} />
-            <span className="tab-title">{tab.title}</span>
-            <button
-              className="tab-close"
-              aria-label={`Close ${tab.title}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                closeTab(tab.id);
+        {units(tabs).map((panes) => {
+          const tab = panes[0];
+          const split = panes.length > 1;
+          const selected = panes.some((t) => t.id === activeTabId);
+          const status = unitStatus(panes);
+          const ended = panes.some(hasEnded);
+          const select = () => activateTab(focusedPane(panes));
+          const close = () => closeGroup(tab.group);
+          return (
+            <div
+              key={tab.group}
+              role="tab"
+              aria-selected={selected}
+              tabIndex={0}
+              className="tab"
+              style={tab.color ? { ["--tab-color" as string]: tab.color } : undefined}
+              title={targetLabel(tab.target)}
+              onMouseDown={(e) => {
+                if (e.button === 1) e.preventDefault();
               }}
+              onAuxClick={(e) => {
+                if (e.button === 1) close();
+              }}
+              onClick={select}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" || e.key === " ") select();
+              }}
+              onContextMenu={(e) =>
+                menu.open(e, [
+                  split
+                    ? { label: "Reconnect all", disabled: !ended, onClick: () => reconnectGroup(tab.group) }
+                    : { label: "Reconnect", disabled: !ended, onClick: () => reconnectTab(tab.id) },
+                  {
+                    label: "Duplicate",
+                    onClick: () => openConnection(tab.target, tab.title, tab.color, panes.length),
+                  },
+                  { separator: true },
+                  ...splitItems((n) => splitTab(focusedPane(panes), n), panes.length, status === "connecting"),
+                  { separator: true },
+                  { label: "Close", onClick: close },
+                  {
+                    label: "Close other tabs",
+                    disabled: panes.length === tabs.length,
+                    onClick: () => units(tabs).filter((u) => u[0].group !== tab.group).forEach((u) => closeGroup(u[0].group)),
+                  },
+                ])
+              }
             >
-              <X size={13} />
-            </button>
-          </div>
-        ))}
+              <StatusMark status={status} />
+              <span className="tab-title">{tab.title}</span>
+              {split && (
+                <span className="pane-count" title={`${panes.length} panes`}>
+                  {panes.length}
+                </span>
+              )}
+              <button
+                className="tab-close"
+                aria-label={`Close ${tab.title}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  close();
+                }}
+              >
+                <X size={13} />
+              </button>
+            </div>
+          );
+        })}
       </div>
       <button
         className="icon-btn tab-add"

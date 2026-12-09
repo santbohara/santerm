@@ -1,14 +1,27 @@
 import { useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, Copy, Loader2, Pencil, Play, Plug, Plus, RotateCw, Save, Search, Server, SquareTerminal, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
-import { activateTab, closeTab, openRecent, openSession, openShell, reconnectTab } from "../lib/connections";
+import {
+  activateTab,
+  closeGroup,
+  focusedPane,
+  hasEnded,
+  openRecent,
+  openSession,
+  openShell,
+  reconnectGroup,
+  reconnectTab,
+  splitTab,
+} from "../lib/connections";
 import { confirmAction, toast } from "../lib/dialogs";
 import { errorText, timeAgo } from "../lib/format";
 import { shellName, targetLabel } from "../lib/local";
 import { clearRecents, forgetRecent, saveRecent, useVisibleRecents } from "../lib/recents";
+import { units, unitStatus } from "../lib/split";
 import { useStore, type Tab } from "../lib/store";
 import type { LocalShell, Recent, SessionView } from "../lib/types";
 import { useContextMenu } from "./ContextMenu";
+import { splitItems } from "./splitMenu";
 
 const edit = (session?: SessionView) => useStore.setState({ sessionEditor: { session } });
 
@@ -70,6 +83,8 @@ function ThisComputer({ shells }: { shells: LocalShell[] }) {
             onContextMenu={(e) =>
               menu.open(e, [
                 { label: "Open", icon: <Play size={14} />, onClick: () => openShell(s) },
+                ...splitItems((n) => openShell(s, n)),
+                { separator: true },
                 { label: "Save as session…", icon: <Save size={14} />, onClick: () => saveShell(s) },
               ])
             }
@@ -95,60 +110,73 @@ function ThisComputer({ shells }: { shells: LocalShell[] }) {
 }
 
 /** Sessions that are open right now, with a Save button for the ones that aren't saved yet. */
-function OpenSessions({ tabs }: { tabs: Tab[] }) {
+function OpenSessions({ open }: { open: Tab[][] }) {
   const activeTabId = useStore((s) => s.activeTabId);
   const menu = useContextMenu();
 
   return (
     <section aria-label="Open sessions">
       <div className="section-label">
-        Open now <span className="count">{tabs.length}</span>
+        Open now <span className="count">{open.length}</span>
       </div>
-      {tabs.map((tab) => {
+      {open.map((panes) => {
+        const tab = panes[0];
+        const split = panes.length > 1;
         const saved = Boolean(tab.target.profileId);
+        const status = unitStatus(panes);
+        const ended = panes.some(hasEnded);
+        const select = () => activateTab(focusedPane(panes));
+        const label = targetLabel(tab.target);
         return (
           <div
-            key={tab.id}
-            className={`session open${tab.id === activeTabId ? " on" : ""}`}
+            key={tab.group}
+            className={`session open${panes.some((t) => t.id === activeTabId) ? " on" : ""}`}
             role="button"
             tabIndex={0}
             title={saved ? undefined : "Not saved yet"}
-            onClick={() => activateTab(tab.id)}
+            onClick={select}
             onKeyDown={(e) => {
               if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
                 e.preventDefault();
-                activateTab(tab.id);
+                select();
               }
             }}
             onContextMenu={(e) =>
               menu.open(e, [
-                { label: "Switch to tab", onClick: () => activateTab(tab.id) },
+                { label: "Switch to tab", onClick: select },
                 { label: "Save session…", icon: <Save size={14} />, disabled: saved, onClick: () => saveTab(tab) },
                 { separator: true },
+                ...splitItems((n) => splitTab(focusedPane(panes), n), panes.length, status === "connecting"),
+                { separator: true },
                 {
-                  label: "Reconnect",
+                  label: split ? "Reconnect all" : "Reconnect",
                   icon: <RotateCw size={14} />,
-                  disabled: tab.status === "connecting" || tab.status === "connected",
-                  onClick: () => reconnectTab(tab.id),
+                  disabled: !ended,
+                  onClick: () => (split ? reconnectGroup(tab.group) : reconnectTab(tab.id)),
                 },
-                { label: "Close", icon: <X size={14} />, onClick: () => closeTab(tab.id) },
+                { label: "Close", icon: <X size={14} />, onClick: () => closeGroup(tab.group) },
               ])
             }
           >
             <span className="open-status">
-              {tab.status === "connecting" ? (
+              {status === "connecting" ? (
                 <Loader2 size={11} className="spin" aria-label="Connecting" />
               ) : (
-                <span className={`status-dot ${tab.status}`} aria-label={tab.status} />
+                <span className={`status-dot ${status}`} aria-label={status} />
               )}
             </span>
             <span className="session-text">
               <span className="session-name">{tab.title}</span>
               <span className="session-host">
                 {/* A quick-connect tab is titled by its address, so say what it is instead of repeating it. */}
-                {!saved && tab.title === targetLabel(tab.target) ? "Not saved" : targetLabel(tab.target)}
+                {!saved && tab.title === label ? "Not saved" : label}
               </span>
             </span>
+            {split && (
+              <span className="pane-count" title={`${panes.length} panes`}>
+                {panes.length}
+              </span>
+            )}
             <span className="session-actions always">
               {!saved && (
                 <button
@@ -169,7 +197,7 @@ function OpenSessions({ tabs }: { tabs: Tab[] }) {
                 aria-label={`Close ${tab.title}`}
                 onClick={(e) => {
                   e.stopPropagation();
-                  closeTab(tab.id);
+                  closeGroup(tab.group);
                 }}
               >
                 <X size={14} />
@@ -213,6 +241,8 @@ function RecentSessions({ items }: { items: Recent[] }) {
           onContextMenu={(e) =>
             menu.open(e, [
               { label: "Connect", icon: <Plug size={14} />, onClick: () => openRecent(r) },
+              ...splitItems((n) => openRecent(r, n)),
+              { separator: true },
               { label: "Save session…", icon: <Save size={14} />, onClick: () => saveRecent(r) },
               { separator: true },
               { label: "Remove from recent", icon: <X size={14} />, onClick: () => void forgetRecent(r.id) },
@@ -263,7 +293,9 @@ export function SessionsPanel() {
 
   const openTabs = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return tabs.filter((t) => !q || [t.title, t.target.host, t.target.username].some((v) => v.toLowerCase().includes(q)));
+    return units(tabs).filter(
+      ([t]) => !q || [t.title, t.target.host, t.target.username].some((v) => v.toLowerCase().includes(q)),
+    );
   }, [tabs, query]);
 
   const shellItems = useMemo(() => {
@@ -319,7 +351,7 @@ export function SessionsPanel() {
 
       <div className="panel-scroll">
         {shellItems.length > 0 && <ThisComputer shells={shellItems} />}
-        {openTabs.length > 0 && <OpenSessions tabs={openTabs} />}
+        {openTabs.length > 0 && <OpenSessions open={openTabs} />}
         {recentItems.length > 0 && <RecentSessions items={recentItems} />}
         {(shellItems.length > 0 || openTabs.length > 0 || recentItems.length > 0) && groups.length > 0 && (
           <div className="section-label">
@@ -366,6 +398,8 @@ export function SessionsPanel() {
                     onContextMenu={(e) =>
                       menu.open(e, [
                         { label: "Connect", icon: <Plug size={14} />, onClick: () => openSession(s) },
+                        ...(s.split ? [{ label: "Connect in one pane", onClick: () => openSession(s, 1) }] : []),
+                        ...splitItems((n) => openSession(s, n)),
                         { separator: true },
                         { label: "Edit…", icon: <Pencil size={14} />, onClick: () => edit(s) },
                         { label: "Duplicate", icon: <Copy size={14} />, onClick: () => void duplicate(s) },
@@ -379,6 +413,11 @@ export function SessionsPanel() {
                       <span className="session-name">{s.name}</span>
                       <span className="session-host">{targetLabel(s)}</span>
                     </span>
+                    {s.split && (
+                      <span className="pane-count" title={`Opens in ${s.split} panes`}>
+                        {s.split}
+                      </span>
+                    )}
                     <span className="session-actions">
                       <button className="icon-btn" title="Edit" aria-label={`Edit ${s.name}`} onClick={() => edit(s)}>
                         <Pencil size={14} />

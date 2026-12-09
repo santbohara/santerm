@@ -15,7 +15,8 @@ export function Rail() {
   const choose = (id: Panel) => {
     // Clicking the open panel's icon collapses the sidebar.
     const next = id === panel && open ? { sidebarOpen: false } : { panel: id, sidebarOpen: true };
-    useStore.setState(next);
+    // Choosing for yourself overrides the sidebar hiding for a crowded split.
+    useStore.setState({ ...next, sidebarHiddenForSplit: false });
   };
 
   return (

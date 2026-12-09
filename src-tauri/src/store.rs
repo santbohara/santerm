@@ -899,6 +899,7 @@ mod tests {
             folder: None,
             color: None,
             shell: None,
+            split: None,
             has_password: false,
             has_passphrase: false,
         }

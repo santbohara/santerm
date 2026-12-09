@@ -1,8 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
-import { AlertTriangle, ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
-import { closeTab, reconnectTab } from "../lib/connections";
+import { AlertTriangle, ChevronDown, ChevronUp, Loader2, Maximize2, Minimize2, X } from "lucide-react";
+import { activateTab, closeTab, hasEnded, reconnectGroup, reconnectTab } from "../lib/connections";
 import { shellName } from "../lib/local";
 import { isMac } from "../lib/platform";
+import { gridFor, toggleBroadcast, toggleZoom, units } from "../lib/split";
 import { useStore, type Tab } from "../lib/store";
 import {
   attachTerminal,
@@ -21,21 +22,65 @@ import { useContextMenu } from "./ContextMenu";
 
 export function TerminalStack() {
   const tabs = useStore((s) => s.tabs);
-  const activeTabId = useStore((s) => s.activeTabId);
   return (
     <div className="term-stack">
-      {tabs.map((tab) => (
-        <TerminalPane key={tab.id} tab={tab} active={tab.id === activeTabId} />
+      {units(tabs).map((panes) => (
+        <TerminalUnit key={panes[0].group} panes={panes} />
       ))}
     </div>
   );
 }
 
-function TerminalPane({ tab, active }: { tab: Tab; active: boolean }) {
+/** One tab: a single terminal, or a grid of panes. */
+function TerminalUnit({ panes }: { panes: Tab[] }) {
+  const group = panes[0].group;
+  const activeTabId = useStore((s) => s.activeTabId);
+  const state = useStore((s) => s.splits[group]);
+  const split = panes.length > 1;
+  const visible = panes.some((t) => t.id === activeTabId);
+  const zoomed = split ? state?.zoomed : undefined;
+  const [cols, rows] = gridFor(panes.length);
+  // With an odd number of panes the last one takes the leftover room.
+  const lastSpan = cols * rows - panes.length + 1;
+
+  return (
+    <div
+      className={`term-unit${visible ? " active" : ""}${split ? " split" : ""}${split && state?.broadcast ? " broadcasting" : ""}`}
+      style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gridTemplateRows: `repeat(${rows}, minmax(0, 1fr))` }}
+    >
+      {panes.map((tab, i) => (
+        <TerminalPane
+          key={tab.id}
+          tab={tab}
+          number={split ? i + 1 : undefined}
+          visible={visible && (!zoomed || zoomed === tab.id)}
+          focused={tab.id === activeTabId}
+          zoomed={zoomed === tab.id}
+          span={i === panes.length - 1 ? lastSpan : 1}
+        />
+      ))}
+    </div>
+  );
+}
+
+interface PaneProps {
+  tab: Tab;
+  /** Set for a pane of a split tab. */
+  number?: number;
+  visible: boolean;
+  focused: boolean;
+  zoomed: boolean;
+  span: number;
+}
+
+function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps) {
   const pane = useRef<HTMLDivElement>(null);
   const mount = useRef<HTMLDivElement>(null);
   const menu = useContextMenu();
   const searching = useStore((s) => s.searchOpenFor === tab.id);
+  const broadcast = useStore((s) => Boolean(s.splits[tab.group]?.broadcast));
+  const endedPanes = useStore((s) => s.tabs.filter((t) => t.group === tab.group && hasEnded(t)).length);
+  const split = number !== undefined;
 
   useLayoutEffect(() => {
     attachTerminal(tab.id, mount.current!);
@@ -48,10 +93,18 @@ function TerminalPane({ tab, active }: { tab: Tab; active: boolean }) {
   }, [tab.id]);
 
   useEffect(() => {
-    if (!active) return;
-    refit(tab.id);
-    focusTerminal(tab.id);
-  }, [active, tab.id]);
+    if (visible) refit(tab.id);
+  }, [visible, split, tab.id]);
+
+  useEffect(() => {
+    // Leave the keyboard alone if it's already in this pane, say in its search box.
+    if (visible && focused && !pane.current!.contains(document.activeElement)) focusTerminal(tab.id);
+  }, [visible, focused, split, tab.id]);
+
+  /** A click anywhere in a pane makes it the current one. */
+  function claim() {
+    if (!focused) activateTab(tab.id, false);
+  }
 
   // Ctrl/Cmd + scroll wheel zooms the text. Needs a non-passive listener.
   useEffect(() => {
@@ -70,8 +123,10 @@ function TerminalPane({ tab, active }: { tab: Tab; active: boolean }) {
 
   return (
     <div
-      className={`term-pane${active ? " active" : ""}`}
+      className={`term-pane${visible ? " visible" : ""}${focused ? " focused" : ""}${zoomed ? " zoomed" : ""}`}
+      style={span > 1 ? { gridColumn: `span ${span}` } : undefined}
       ref={pane}
+      onMouseDownCapture={claim}
       onContextMenu={(e) =>
         menu.open(e, [
           { label: "Copy", hint: copyHint, disabled: !hasSelection(tab.id), onClick: () => void copySelection(tab.id) },
@@ -80,68 +135,109 @@ function TerminalPane({ tab, active }: { tab: Tab; active: boolean }) {
           { label: "Select all", onClick: () => selectAll(tab.id) },
           { label: "Find…", hint: isMac ? "⌘F" : "Ctrl+Shift+F", onClick: () => useStore.setState({ searchOpenFor: tab.id }) },
           { label: "Clear", onClick: () => clearTerminal(tab.id) },
+          ...(split
+            ? [
+                { separator: true },
+                { label: zoomed ? "Show all panes" : "Enlarge pane", onClick: () => toggleZoom(tab.group, tab.id) },
+                {
+                  label: broadcast ? "Stop typing in all panes" : "Type in all panes",
+                  onClick: () => {
+                    toggleBroadcast(tab.group);
+                    focusTerminal(tab.id);
+                  },
+                },
+                { label: "Reconnect all", disabled: endedPanes === 0, onClick: () => reconnectGroup(tab.group) },
+                { label: "Close pane", onClick: () => closeTab(tab.id) },
+              ]
+            : []),
         ])
       }
     >
-      <div className="term-mount" ref={mount} />
-
-      {searching && <SearchBar id={tab.id} />}
-
-      {tab.status === "connecting" && (
-        <div className="pane-state">
-          <Loader2 size={22} className="spin" />
-          {tab.target.shell ? (
-            <p>
-              Starting <strong>{shellName(tab.target.shell)}</strong>…
-            </p>
-          ) : (
-            <p>
-              Connecting to <strong>{tab.target.username}@{tab.target.host}</strong>…
-            </p>
-          )}
-        </div>
+      {split && (
+        <header
+          className="pane-head"
+          onDoubleClick={(e) => {
+            if (!(e.target as HTMLElement).closest("button")) toggleZoom(tab.group, tab.id);
+          }}
+        >
+          {tab.status === "connecting" ? <Loader2 size={11} className="spin" /> : <span className={`status-dot ${tab.status}`} />}
+          <span className="pane-title">
+            {tab.title} <span className="pane-number">{number}</span>
+          </span>
+          <button
+            className="icon-btn"
+            title={zoomed ? "Show all panes" : "Enlarge pane"}
+            aria-label={zoomed ? "Show all panes" : `Enlarge pane ${number}`}
+            onClick={() => toggleZoom(tab.group, tab.id)}
+          >
+            {zoomed ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+          </button>
+          <button className="icon-btn" title="Close pane" aria-label={`Close pane ${number}`} onClick={() => closeTab(tab.id)}>
+            <X size={13} />
+          </button>
+        </header>
       )}
+      <div className="pane-body">
+        <div className="term-mount" ref={mount} />
 
-      {tab.status === "error" && (
-        <div className="pane-state">
-          <AlertTriangle size={24} className="warn-ico" />
-          <h3>{tab.target.shell ? "Couldn't start the terminal" : "Couldn't connect"}</h3>
-          <p className="muted">{tab.message}</p>
-          <div className="row center">
-            <button className="btn primary" onClick={() => reconnectTab(tab.id)}>
-              Try again
-            </button>
-            {tab.target.profileId && (
-              <button
-                className="btn"
-                onClick={() => {
-                  const session = useStore.getState().sessions.find((s) => s.id === tab.target.profileId);
-                  if (session) useStore.setState({ sessionEditor: { session } });
-                }}
-              >
-                Edit session
-              </button>
+        {searching && <SearchBar id={tab.id} />}
+
+        {tab.status === "connecting" && (
+          <div className="pane-state">
+            <Loader2 size={22} className="spin" />
+            {tab.target.shell ? (
+              <p>
+                Starting <strong>{shellName(tab.target.shell)}</strong>…
+              </p>
+            ) : (
+              <p>
+                Connecting to <strong>{tab.target.username}@{tab.target.host}</strong>…
+              </p>
             )}
           </div>
-          <p className="key-hint">
-            Press <kbd>R</kbd> to try again, <kbd>Enter</kbd> to close this tab.
-          </p>
-        </div>
-      )}
+        )}
 
-      {tab.status === "closed" && (
-        <div className="banner" role="status">
-          <span>{tab.message ?? "Session ended."}</span>
-          <div className="row">
-            <button className="btn small primary" onClick={() => reconnectTab(tab.id)}>
-              Reconnect <kbd>R</kbd>
-            </button>
-            <button className="btn small" onClick={() => closeTab(tab.id)}>
-              Close <kbd>Enter</kbd>
-            </button>
+        {tab.status === "error" && (
+          <div className="pane-state">
+            <AlertTriangle size={24} className="warn-ico" />
+            <h3>{tab.target.shell ? "Couldn't start the terminal" : "Couldn't connect"}</h3>
+            <p className="muted">{tab.message}</p>
+            <div className="row center">
+              <button className="btn primary" onClick={() => reconnectTab(tab.id)}>
+                Try again
+              </button>
+              {tab.target.profileId && (
+                <button
+                  className="btn"
+                  onClick={() => {
+                    const session = useStore.getState().sessions.find((s) => s.id === tab.target.profileId);
+                    if (session) useStore.setState({ sessionEditor: { session } });
+                  }}
+                >
+                  Edit session
+                </button>
+              )}
+            </div>
+            <p className="key-hint">
+              Press <kbd>R</kbd> to try again, <kbd>Enter</kbd> to close this tab.
+            </p>
           </div>
-        </div>
-      )}
+        )}
+
+        {tab.status === "closed" && (
+          <div className="banner" role="status">
+            <span>{tab.message ?? "Session ended."}</span>
+            <div className="row">
+              <button className="btn small primary" onClick={() => reconnectTab(tab.id)}>
+                Reconnect <kbd>R</kbd>
+              </button>
+              <button className="btn small" onClick={() => closeTab(tab.id)}>
+                Close <kbd>Enter</kbd>
+              </button>
+            </div>
+          </div>
+        )}
+      </div>
       {menu.element}
     </div>
   );

@@ -11,6 +11,7 @@ An SSH terminal with a built-in file explorer. Open a server, run commands and m
 ## Features
 
 - **Tabs.** One tab per connection. Sign in with a password, a private key (with passphrase) or your SSH agent.
+- **Split view.** Right-click a session or tab and split it into 2, 4, 6 or 8 panes. Every pane opens in the session's start folder over a single sign-in, and **Type in all panes** sends what you type to each of them. A session can remember its layout.
 - **Local terminals.** Open a shell on your own computer in a tab: bash, zsh or fish on Linux and macOS; PowerShell, Command Prompt, Git Bash and your WSL distributions on Windows. Save one as a session with its own start folder.
 - **File explorer.** Browse the server beside the terminal. Upload, download, rename, delete and create folders. Drag files onto the window to upload. Folders transfer with progress and can be cancelled.
 - **Saved sessions.** Keep your servers in named groups with colours, or type `user@host:port` to connect right away.
@@ -34,14 +35,16 @@ Installers for Windows, macOS and Linux are published on the [Releases](https://
 
 To work on your own computer instead, pick a shell under **This computer** on the start screen or in the sidebar.
 
-When a session ends or fails to connect, press **R** to reconnect or **Enter** to close its tab.
+When a session ends or fails to connect, press **R** to reconnect or **Enter** to close its tab or pane.
+
+In a split tab, click a pane to work in it; the file explorer follows. Double-click a pane's title bar to enlarge it. Servers limit how many shells one connection may have (OpenSSH allows 10 by default); past that limit SanTerm signs in again for the extra panes.
 
 ### Keyboard shortcuts
 
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
 | New session | Ctrl+Shift+T | ⌘T |
-| Close tab | Ctrl+Shift+W | ⌘W |
+| Close tab (or pane) | Ctrl+Shift+W | ⌘W |
 | Find in terminal | Ctrl+Shift+F | ⌘F |
 | Show or hide the sidebar | Ctrl+Shift+B | ⌘B |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | same |

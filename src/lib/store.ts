@@ -15,6 +15,8 @@ export type TabStatus = "connecting" | "connected" | "closed" | "error";
 
 export interface Tab {
   id: string;
+  /** Tabs with the same group are panes of one split tab, and sit together. */
+  group: string;
   title: string;
   target: ConnectTarget;
   color?: string;
@@ -24,6 +26,16 @@ export interface Tab {
   rows: number;
   /** Bumped on every (re)connect so late "closed" events from old links are ignored. */
   generation: number;
+}
+
+/** State of a tab that is split into panes. */
+export interface SplitState {
+  /** The pane to return to. */
+  focused: string;
+  /** A pane enlarged over the others. */
+  zoomed?: string;
+  /** Typing goes to every pane. */
+  broadcast: boolean;
 }
 
 export type SortKey = "name" | "size" | "modified";
@@ -90,6 +102,10 @@ interface State {
   windowsBuild?: number;
   tabs: Tab[];
   activeTabId: string | null;
+  /** Keyed by group. */
+  splits: Record<string, SplitState>;
+  /** The sidebar was closed to make room for six or more panes. */
+  sidebarHiddenForSplit: boolean;
   explorers: Record<string, ExplorerState>;
   transfers: TransferEvent[];
 
@@ -160,6 +176,8 @@ export const useStore = create<State>(() => ({
   localShells: [],
   tabs: [],
   activeTabId: null,
+  splits: {},
+  sidebarHiddenForSplit: false,
   explorers: {},
   transfers: [],
 
