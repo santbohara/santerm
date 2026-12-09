@@ -28,7 +28,7 @@ tauri-plugin-clipboard-manager = "2.5.0"
 
 # The encrypted vault: XChaCha20-Poly1305 for the data, Argon2id to turn a master
 # password into a key, and zeroize to wipe keys and secrets from memory.
-chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+chacha20poly1305 = { version = "0.11", default-features = false, features = ["alloc"] }
 argon2 = "0.5"
 zeroize = { version = "1", features = ["derive", "serde"] }
 getrandom = "0.3"
