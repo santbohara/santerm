@@ -3,7 +3,8 @@
 :root {
   color-scheme: dark;
 
-  --font-ui: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  /* Each system's own interface font. system-ui covers the Linux desktops. */
+  --font-ui: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
 
   --bg: #0e1218; /* app + terminal */
