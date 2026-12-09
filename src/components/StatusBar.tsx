@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { Keyboard } from "lucide-react";
 import { targetLabel } from "../lib/local";
+import logo from "../../branding/logo.svg";
 import { useStore, type TabStatus } from "../lib/store";
 import { toggleBroadcast } from "../lib/split";
 import { fontSizeStore, focusTerminal } from "../lib/terminals";
@@ -27,16 +28,9 @@ export function StatusBar() {
 
   return (
     <footer className="statusbar">
-      <div className="status-left">
-        {tab ? (
-          <>
-            <span className={`status-dot ${tab.status}`} />
-            <span>{(tab.target.shell ? LOCAL_LABEL : LABEL)[tab.status]}</span>
-            <span className="faint">{targetLabel(tab.target)}</span>
-          </>
-        ) : (
-          <span className="faint">No session open</span>
-        )}
+      <div className="status-brand">
+        <img src={logo} alt="" width={16} height={16} draggable={false} />
+        SanTerm
       </div>
       <div className="status-right">
         {tab && split && (
@@ -58,6 +52,17 @@ export function StatusBar() {
             {running} {running === 1 ? "transfer" : "transfers"} running
           </span>
         )}
+        <div className="status-conn">
+          {tab ? (
+            <>
+              <span className={`status-dot ${tab.status}`} />
+              <span>{(tab.target.shell ? LOCAL_LABEL : LABEL)[tab.status]}</span>
+              <span className="status-target faint">{targetLabel(tab.target)}</span>
+            </>
+          ) : (
+            <span className="faint">No session open</span>
+          )}
+        </div>
         {tab?.status === "connected" && (
           <span title="Terminal size">
             {tab.cols}×{tab.rows}

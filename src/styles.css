@@ -1415,15 +1415,34 @@ kbd {
   color: var(--muted);
   font-size: 12px;
 }
-.status-left,
+.status-brand {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--text);
+  font-weight: 600;
+}
 .status-right {
   display: flex;
   align-items: center;
   gap: 12px;
   min-width: 0;
+  white-space: nowrap;
 }
-.status-left {
+/* A long address is cut short; everything else keeps its width. */
+.status-right > :not(.status-conn) {
+  flex-shrink: 0;
+}
+.status-conn {
+  display: flex;
+  align-items: center;
   gap: 8px;
+  min-width: 0;
+}
+.status-target {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .status-btn {
   padding: 0 4px;
