@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "A polished SSH terminal with a built-in SFTP file explorer",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "scripts": {
     "dev": "vite",

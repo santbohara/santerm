@@ -2,6 +2,7 @@
 name = "santerm"
 version = "0.1.0"
 description = "SanTerm: a polished SSH terminal with a built-in SFTP file explorer"
+license = "MIT"
 edition = "2021"
 
 [lib]
