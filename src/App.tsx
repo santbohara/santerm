@@ -1,5 +1,6 @@
 import { useEffect, useState, type PointerEvent } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Upload } from "lucide-react";
 import { api } from "./lib/api";
@@ -60,6 +61,13 @@ export function App() {
     document.documentElement.dataset.theme = theme;
     setTerminalTheme(theme);
   }, [theme]);
+
+  // The window starts hidden so there is no blank flash. Show it now that it's drawn.
+  useEffect(() => {
+    void getCurrentWindow()
+      .show()
+      .catch(() => {});
+  }, []);
 
   // Until the user picks a theme with the switch, follow the OS setting.
   useEffect(() => {

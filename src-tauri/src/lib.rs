@@ -12,6 +12,7 @@ mod transfer;
 mod vault;
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tauri::Manager;
 
@@ -34,6 +35,15 @@ pub fn run() {
             let state = Arc::new(AppState::new(store));
             app.manage(state.clone());
             std::thread::spawn(move || state.store.reload());
+
+            // The UI shows the window once it is drawn. If it never gets that far,
+            // show it anyway rather than leaving an invisible app running.
+            if let Some(window) = app.get_webview_window("main") {
+                std::thread::spawn(move || {
+                    std::thread::sleep(Duration::from_secs(3));
+                    let _ = window.show();
+                });
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
