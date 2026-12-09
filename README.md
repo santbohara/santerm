@@ -79,3 +79,7 @@ The installer is written to `src-tauri/target/release/bundle/`.
 ## Contributing
 
 Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) covers running the app, the project layout and the tests.
+
+## License
+
+[MIT](LICENSE)
