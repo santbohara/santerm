@@ -1,7 +1,9 @@
 name: Build installers
 
 # Tauri apps can't be cross-compiled, so each OS builds on its own runner.
-# Run it by hand (Actions tab) or push a v* tag.
+# Push a v* tag to release that tag. Running it by hand (Actions tab) uses the
+# version in src-tauri/tauri.conf.json, for example v0.1.0. Either way the
+# result is a draft release to review and publish.
 # Actions are pinned to commit hashes; Dependabot proposes updates.
 on:
   workflow_dispatch:
@@ -63,6 +65,7 @@ jobs:
       - run: npm ci
 
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
+        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # macOS signing and notarization are optional; without them the
@@ -71,7 +74,28 @@ jobs:
           #   APPLE_CERTIFICATE, APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
           #   APPLE_ID, APPLE_PASSWORD, APPLE_TEAM_ID
         with:
-          tagName: ${{ github.ref_name }}
-          releaseName: "SanTerm ${{ github.ref_name }}"
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}
+          releaseName: "SanTerm ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}"
           releaseDraft: true
           args: ${{ matrix.args }}
+
+      # A portable build: unzip and run, no installer.
+      - name: Add a portable Windows zip
+        if: matrix.platform == 'windows-latest'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
+        run: |
+          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          $zip = "SanTerm_${version}_x64_portable.zip"
+          New-Item -ItemType Directory -Path portable | Out-Null
+          Copy-Item src-tauri/target/release/santerm.exe portable/SanTerm.exe
+          foreach ($f in "LICENSE", "README.md") {
+            if (Test-Path $f) { Copy-Item $f portable/ }
+          }
+          Compress-Archive -Path portable/* -DestinationPath $zip
+          Invoke-RestMethod -Method Post `
+            -Uri "https://uploads.github.com/repos/${{ github.repository }}/releases/$env:RELEASE_ID/assets?name=$zip" `
+            -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; "Content-Type" = "application/zip" } `
+            -InFile $zip

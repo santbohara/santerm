@@ -456,6 +456,7 @@ async fn upload_file(sftp: &SftpSession, local: &Path, remote: &str, p: &mut Pro
     let mut src = tokio::fs::File::open(local).await?;
 
     // Keep the executable bit etc. so uploaded scripts still run.
+    #[cfg_attr(not(unix), allow(unused_mut))]
     let mut attrs = FileAttributes::empty();
     #[cfg(unix)]
     {

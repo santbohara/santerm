@@ -497,7 +497,13 @@ async fn auth_agent(
         // The built-in OpenSSH agent first, then PuTTY's Pageant.
         match AgentClient::connect_named_pipe(r"\\.\pipe\openssh-ssh-agent").await {
             Ok(agent) => agent_login(handle, user, agent).await,
-            Err(_) => agent_login(handle, user, AgentClient::connect_pageant().await).await,
+            Err(_) => {
+                let agent = AgentClient::connect_pageant().await.map_err(|_| {
+                    "No SSH agent found. Start the OpenSSH agent or Pageant, or choose another sign-in method."
+                        .to_string()
+                })?;
+                agent_login(handle, user, agent).await
+            }
         }
     }
 }
