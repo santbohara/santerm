@@ -132,7 +132,10 @@ fn request(cfg: &Cfg, id: &str, key: &str, secrets: Option<SessionSecrets>) -> C
     }
 }
 
-async fn connect(events: &Arc<TestEvents>, state: &Shared, req: ConnectRequest) -> Live {
+type Sinks = (Arc<Mutex<Vec<u8>>>, oneshot::Receiver<Option<String>>, terminal::Output, terminal::OnClosed);
+
+/// Where a test terminal's output and closing note go.
+fn sinks() -> Sinks {
     let output = Arc::new(Mutex::new(Vec::new()));
     let sink = output.clone();
     let on_output: terminal::Output = Arc::new(move |bytes| sink.lock().unwrap().extend(bytes));
@@ -140,8 +143,49 @@ async fn connect(events: &Arc<TestEvents>, state: &Shared, req: ConnectRequest) 
     let on_closed: terminal::OnClosed = Box::new(move |reason| {
         let _ = tx.send(reason);
     });
+    (output, closed, on_output, on_closed)
+}
+
+async fn connect(events: &Arc<TestEvents>, state: &Shared, req: ConnectRequest) -> Live {
+    let (output, closed, on_output, on_closed) = sinks();
     let result = ssh::connect(events.clone(), state.clone(), req, on_output, on_closed).await;
     Live { result, output, closed }
+}
+
+struct Pane {
+    id: String,
+    output: Arc<Mutex<Vec<u8>>>,
+    closed: oneshot::Receiver<Option<String>>,
+}
+
+async fn split(state: &Shared, source: &str, id: String, start_dir: Option<&str>) -> crate::error::Result<Pane> {
+    let (output, closed, on_output, on_closed) = sinks();
+    let shell = ssh::ShellRequest {
+        conn_id: id.clone(),
+        cols: 80,
+        rows: 24,
+        start_dir: start_dir.map(String::from),
+    };
+    ssh::open_shell(state.clone(), source, shell, on_output, on_closed).await?;
+    Ok(Pane { id, output, closed })
+}
+
+/// Which TCP connection a shell arrived on, as the server sees it.
+async fn connection_of(state: &Shared, id: &str, output: &Arc<Mutex<Vec<u8>>>) -> String {
+    output.lock().unwrap().clear();
+    // The empty quotes keep the echoed command line from matching "via<".
+    state.conn(id).unwrap().send(ShellCmd::Write(b"echo v''ia\"<$SSH_CONNECTION>\"\n".to_vec()));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let text = String::from_utf8_lossy(&output.lock().unwrap()).into_owned();
+        if let Some((_, rest)) = text.split_once("via<") {
+            if let Some((found, _)) = rest.split_once('>') {
+                return found.to_string();
+            }
+        }
+        assert!(Instant::now() < deadline, "no connection info; got {text:?}");
+        tokio::time::sleep(Duration::from_millis(25)).await;
+    }
 }
 
 async fn wait_for_output(out: &Arc<Mutex<Vec<u8>>>, needle: &str) -> String {
@@ -196,6 +240,76 @@ fn noise(len: usize) -> Vec<u8> {
 }
 
 // -
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn split_shells_share_one_connection() {
+    let cfg = require_server!();
+    let (state, events) = setup(true);
+    let dir = scratch("santerm-split");
+    let folder = dir.file_name().unwrap().to_str().unwrap().to_string();
+
+    let first = connect(&events, &state, request(&cfg, "a", &cfg.key, None)).await;
+    assert!(first.result.ok, "connect failed: {:?}", first.result.message);
+    let mut panes = Vec::new();
+    for i in 0..7 {
+        panes.push(split(&state, "a", format!("p{i}"), dir.to_str()).await.expect("another shell"));
+    }
+
+    // Eight shells, one connection, each starting in the folder asked for.
+    let via = connection_of(&state, "a", &first.output).await;
+    for pane in &panes {
+        assert_eq!(connection_of(&state, &pane.id, &pane.output).await, via);
+        state.conn(&pane.id).unwrap().send(ShellCmd::Write(b"pwd\n".to_vec()));
+        wait_for_output(&pane.output, &folder).await;
+    }
+    // The file explorer still fits beside eight terminals.
+    sftp::home(&state.conn("p3").unwrap()).await.expect("sftp alongside");
+
+    // Closing the first terminal leaves the connection to the others.
+    state.conn("a").unwrap().send(ShellCmd::Close);
+    first.closed.await.unwrap();
+    assert!(split(&state, "a", "late".into(), None).await.is_err(), "that terminal is gone");
+    assert_eq!(connection_of(&state, "p0", &panes[0].output).await, via);
+    sftp::home(&state.conn("p0").unwrap()).await.expect("sftp after the first closed");
+
+    for pane in panes {
+        state.conn(&pane.id).unwrap().send(ShellCmd::Close);
+        assert_eq!(pane.closed.await.unwrap(), None);
+    }
+    assert!(state.conns.lock().unwrap().is_empty());
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_server_that_refuses_more_shells_keeps_the_open_ones() {
+    let cfg = require_server!();
+    let (state, events) = setup(true);
+    let first = connect(&events, &state, request(&cfg, "a", &cfg.key, None)).await;
+    assert!(first.result.ok);
+
+    // OpenSSH allows ten sessions on a connection unless told otherwise.
+    let mut panes = Vec::new();
+    let mut refused = false;
+    for i in 0..12 {
+        match split(&state, "a", format!("p{i}"), None).await {
+            Ok(pane) => panes.push(pane),
+            Err(_) => {
+                refused = true;
+                break;
+            }
+        }
+    }
+    assert!(refused, "the server accepted {} extra shells", panes.len());
+    connection_of(&state, "a", &first.output).await;
+    connection_of(&state, "p0", &panes[0].output).await;
+
+    for pane in panes {
+        state.conn(&pane.id).unwrap().send(ShellCmd::Close);
+        pane.closed.await.unwrap();
+    }
+    state.conn("a").unwrap().send(ShellCmd::Close);
+    first.closed.await.unwrap();
+}
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn shell_roundtrip_resize_and_trusted_host() {

@@ -65,6 +65,7 @@ pub fn run() {
             commands::vault_retry,
             commands::vault_reset,
             commands::ssh_connect,
+            commands::ssh_open_shell,
             commands::local_shells,
             commands::local_open,
             commands::terminal_write,

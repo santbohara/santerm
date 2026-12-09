@@ -178,6 +178,24 @@ pub async fn ssh_connect(
     Ok(ssh::connect(events, state.inner().clone(), req, output, closed).await)
 }
 
+/// A further terminal on an existing SSH connection, for split view.
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn ssh_open_shell(
+    state: State<'_, Shared>,
+    source_id: String,
+    conn_id: String,
+    cols: u32,
+    rows: u32,
+    start_dir: Option<String>,
+    output: Channel<InvokeResponseBody>,
+    closed: Channel<Option<String>>,
+) -> Result<()> {
+    let (output, closed) = channels(output, closed);
+    let shell = ssh::ShellRequest { conn_id, cols, rows, start_dir };
+    ssh::open_shell(state.inner().clone(), &source_id, shell, output, closed).await
+}
+
 // Finding and starting shells can take a moment (WSL especially), so both run
 // off the UI thread.
 
