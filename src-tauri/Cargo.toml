@@ -1,0 +1,58 @@
+[package]
+name = "santerm"
+version = "0.1.0"
+description = "SanTerm: a polished SSH terminal with a built-in SFTP file explorer"
+edition = "2021"
+
+[lib]
+name = "santerm_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+futures = "0.3"
+uuid = { version = "1", features = ["v4"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "sync", "fs", "io-util", "time"] }
+russh = "0.66"
+russh-sftp = "4"
+tauri-plugin-clipboard-manager = "2.5.0"
+
+# The encrypted vault: XChaCha20-Poly1305 for the data, Argon2id to turn a master
+# password into a key, and zeroize to wipe keys and secrets from memory.
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc"] }
+argon2 = "0.5"
+zeroize = { version = "1", features = ["derive", "serde"] }
+getrandom = "0.3"
+base64 = "0.22"
+
+# Secrets go in the OS keychain: Keychain on macOS, Credential Manager on
+# Windows, Secret Service (GNOME Keyring / KWallet) on Linux.
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", features = ["apple-native"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+keyring = { version = "3", features = ["windows-native"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }
+
+# Key derivation is deliberately slow; keep it quick enough in debug test runs.
+[profile.dev.package.argon2]
+opt-level = 3
+[profile.dev.package.blake2]
+opt-level = 3
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = true

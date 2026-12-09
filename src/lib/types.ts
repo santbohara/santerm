@@ -1,0 +1,145 @@
+// The contract between the UI and the Rust backend (src-tauri).
+// Every type here must stay in sync with the serde structs in Rust.
+// Rust side uses `#[serde(rename_all = "camelCase")]`.
+
+export type AuthMethod = "password" | "key" | "agent";
+
+/** A saved session as the UI sees it. Secrets never leave the backend. */
+export interface SessionView {
+  id: string;
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  auth: AuthMethod;
+  privateKeyPath?: string;
+  startDir?: string;
+  folder?: string;
+  color?: string;
+  hasPassword: boolean;
+  hasPassphrase: boolean;
+}
+
+/** Secrets: `undefined` keeps the stored value, `""` clears it. */
+export interface SessionSecrets {
+  password?: string;
+  passphrase?: string;
+}
+
+export type SessionInput = Omit<SessionView, "id" | "hasPassword" | "hasPassphrase"> & {
+  id?: string;
+  secrets?: SessionSecrets;
+};
+
+/** What the UI needs to open a connection (saved or quick-connect). */
+export interface ConnectTarget {
+  profileId?: string;
+  host: string;
+  port: number;
+  username: string;
+  auth: AuthMethod;
+  privateKeyPath?: string;
+  startDir?: string;
+}
+
+export interface ConnectRequest {
+  connId: string;
+  target: ConnectTarget;
+  secrets?: SessionSecrets;
+  /** Offer to store the secrets for `target.profileId`. */
+  remember?: boolean;
+  cols: number;
+  rows: number;
+}
+
+export type ConnectResult =
+  | { ok: true; banner?: string }
+  | {
+      ok: false;
+      /** `secret-required` means: prompt for a password/passphrase and retry. */
+      code: "secret-required" | "host-key-rejected" | "auth-failed" | "failed";
+      secret?: "password" | "passphrase";
+      message: string;
+    };
+
+export interface HostKeyPrompt {
+  requestId: string;
+  host: string;
+  port: number;
+  algorithm: string;
+  fingerprint: string;
+  /** Set when a different key was previously trusted for this host. */
+  changedFrom?: string;
+}
+
+export type EntryKind = "dir" | "file" | "link" | "other";
+
+export interface FileEntry {
+  name: string;
+  path: string;
+  kind: EntryKind;
+  /** True for dirs and for symlinks that point to dirs. */
+  isDir: boolean;
+  size: number;
+  /** Unix seconds. */
+  modified?: number;
+  /** Octal permission bits, e.g. 0o755 → 493. */
+  mode?: number;
+  owner?: number;
+  group?: number;
+}
+
+export interface DirListing {
+  path: string;
+  entries: FileEntry[];
+}
+
+export type TransferDirection = "upload" | "download";
+export type TransferState = "running" | "done" | "error" | "cancelled";
+
+export interface TransferEvent {
+  id: string;
+  connId: string;
+  direction: TransferDirection;
+  name: string;
+  bytes: number;
+  total: number;
+  state: TransferState;
+  error?: string;
+}
+
+/** A server connected to before without being saved. Never holds a secret. */
+export interface Recent {
+  /** `user@host:port`, host lower-cased. */
+  id: string;
+  host: string;
+  port: number;
+  username: string;
+  auth: AuthMethod;
+  privateKeyPath?: string | null;
+  startDir?: string | null;
+  /** Unix seconds of the last successful connection. */
+  lastUsed: number;
+  uses: number;
+}
+
+// Encrypted vault
+
+/**
+ * opening still looking for the key (the system keychain can be slow to answer)
+ * ready   open: sessions and passwords are available
+ * locked  protected by a master password that hasn't been entered
+ * setup   first run without a usable keychain: choose a master password (or skip)
+ * memory  the user chose not to save anything this run
+ * broken  a vault exists but can't be opened
+ */
+export type VaultState = "opening" | "ready" | "locked" | "setup" | "memory" | "broken";
+
+export interface VaultInfo {
+  state: VaultState;
+  /** How the data key is protected, once a vault exists. */
+  mode?: "keychain" | "password";
+  /** Whether the system keychain can be used to protect the key. */
+  keychainAvailable: boolean;
+  message?: string;
+}

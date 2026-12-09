@@ -1,0 +1,196 @@
+import { create } from "zustand";
+import type { Theme } from "./theme";
+import type {
+  ConnectTarget,
+  FileEntry,
+  HostKeyPrompt,
+  Recent,
+  SessionView,
+  TransferEvent,
+  VaultInfo,
+} from "./types";
+
+export type TabStatus = "connecting" | "connected" | "closed" | "error";
+
+export interface Tab {
+  id: string;
+  title: string;
+  target: ConnectTarget;
+  color?: string;
+  status: TabStatus;
+  message?: string;
+  cols: number;
+  rows: number;
+  /** Bumped on every (re)connect so late "closed" events from old links are ignored. */
+  generation: number;
+}
+
+export type SortKey = "name" | "size" | "modified";
+
+export interface ExplorerState {
+  cwd: string;
+  entries: FileEntry[];
+  loading: boolean;
+  error?: string;
+  selection: string[];
+  showHidden: boolean;
+  sortKey: SortKey;
+  sortDir: "asc" | "desc";
+}
+
+export const newExplorer = (): ExplorerState => ({
+  cwd: "",
+  entries: [],
+  loading: false,
+  selection: [],
+  showHidden: false,
+  sortKey: "name",
+  sortDir: "asc",
+});
+
+export interface SecretPromptState {
+  title: string;
+  message: string;
+  kind: "password" | "passphrase";
+  rememberable: boolean;
+  resolve: (answer: { value: string; remember: boolean } | null) => void;
+}
+
+export interface ConfirmState {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  danger?: boolean;
+  resolve: (ok: boolean) => void;
+}
+
+export interface TextPromptState {
+  title: string;
+  label: string;
+  initial: string;
+  confirmLabel: string;
+  resolve: (value: string | null) => void;
+}
+
+export interface Toast {
+  id: number;
+  kind: "error" | "info" | "success";
+  text: string;
+}
+
+export type Panel = "sessions" | "files";
+
+interface State {
+  sessions: SessionView[];
+  /** Servers connected to before without being saved, newest first. */
+  recents: Recent[];
+  tabs: Tab[];
+  activeTabId: string | null;
+  explorers: Record<string, ExplorerState>;
+  transfers: TransferEvent[];
+
+  /** `null` until the backend has answered. Everything saved is hidden unless it is open. */
+  vault: VaultInfo | null;
+  securityOpen: boolean;
+  /** Lock after this many idle minutes (password mode only); 0 = never. */
+  autoLockMinutes: number;
+
+  panel: Panel;
+  sidebarOpen: boolean;
+  sidebarWidth: number;
+  theme: Theme;
+  searchOpenFor: string | null;
+
+  /**
+   * `session` edits a saved session. `tabId` saves an open (unsaved) tab, and
+   * `recent` saves a recent connection, each as a new session prefilled from it.
+   */
+  sessionEditor: { session?: SessionView; tabId?: string; recent?: Recent } | null;
+  secretPrompt: SecretPromptState | null;
+  confirm: ConfirmState | null;
+  textPrompt: TextPromptState | null;
+  hostKeys: HostKeyPrompt[];
+  toasts: Toast[];
+}
+
+function read<T>(key: string, fallback: T, valid: (v: unknown) => boolean): T {
+  try {
+    const raw = localStorage.getItem(`santerm.${key}`);
+    if (raw === null) return fallback;
+    const value = JSON.parse(raw);
+    return valid(value) ? (value as T) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export function persist(key: string, value: unknown) {
+  try {
+    localStorage.setItem(`santerm.${key}`, JSON.stringify(value));
+  } catch {
+    /* preferences just won't persist */
+  }
+}
+
+const prefersLight = window.matchMedia?.("(prefers-color-scheme: light)").matches;
+
+/** True once the user has picked a theme themselves; until then we follow the OS. */
+export function hasChosenTheme(): boolean {
+  try {
+    return localStorage.getItem("santerm.theme") !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** The user's explicit choice from the switch. */
+export function setTheme(theme: Theme) {
+  persist("theme", theme);
+  useStore.setState({ theme });
+}
+
+export const useStore = create<State>(() => ({
+  sessions: [],
+  recents: [],
+  tabs: [],
+  activeTabId: null,
+  explorers: {},
+  transfers: [],
+
+  vault: null,
+  securityOpen: false,
+  autoLockMinutes: read("autoLock", 0, (v) => v === 0 || v === 5 || v === 15 || v === 30 || v === 60),
+
+  // Always start on Sessions; the last panel is not restored.
+  panel: "sessions",
+  sidebarOpen: read("sidebarOpen", true, (v) => typeof v === "boolean"),
+  sidebarWidth: read("sidebarWidth", 300, (v) => typeof v === "number" && v >= 220 && v <= 700),
+  theme: read<Theme>("theme", prefersLight ? "light" : "dark", (v) => v === "dark" || v === "light"),
+  searchOpenFor: null,
+
+  sessionEditor: null,
+  secretPrompt: null,
+  confirm: null,
+  textPrompt: null,
+  hostKeys: [],
+  toasts: [],
+}));
+
+export const getTab = (id: string) => useStore.getState().tabs.find((t) => t.id === id);
+
+export function patchTab(id: string, patch: Partial<Tab>) {
+  useStore.setState((s) => {
+    const tabs = s.tabs.map((t) => (t.id === id ? { ...t, ...patch } : t));
+    // Files only apply to a live session, so show Sessions when it ends or fails.
+    const ended = patch.status === "closed" || patch.status === "error";
+    return ended && s.activeTabId === id && s.panel === "files" ? { tabs, panel: "sessions" as const } : { tabs };
+  });
+}
+
+export function patchExplorer(id: string, patch: Partial<ExplorerState>) {
+  useStore.setState((s) => {
+    const current = s.explorers[id];
+    if (!current) return s;
+    return { explorers: { ...s.explorers, [id]: { ...current, ...patch } } };
+  });
+}

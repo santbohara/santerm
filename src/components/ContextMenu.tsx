@@ -1,0 +1,97 @@
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+
+export interface MenuItem {
+  label?: string;
+  icon?: ReactNode;
+  hint?: string;
+  danger?: boolean;
+  disabled?: boolean;
+  separator?: boolean;
+  onClick?: () => void;
+}
+
+interface OpenMenu {
+  x: number;
+  y: number;
+  items: MenuItem[];
+}
+
+/** `open(event, items)` for right-clicks, `openAt(x, y, items)` for buttons. */
+export function useContextMenu() {
+  const [menu, setMenu] = useState<OpenMenu | null>(null);
+  const close = useCallback(() => setMenu(null), []);
+
+  const open = useCallback((e: MouseEvent, items: MenuItem[]) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu({ x: e.clientX, y: e.clientY, items });
+  }, []);
+  const openAt = useCallback((x: number, y: number, items: MenuItem[]) => setMenu({ x, y, items }), []);
+
+  const element = menu ? <Menu {...menu} onClose={close} /> : null;
+  return { open, openAt, element };
+}
+
+function Menu({ x, y, items, onClose }: OpenMenu & { onClose: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState({ left: x, top: y });
+
+  // Keep the menu inside the window.
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const { width, height } = el.getBoundingClientRect();
+    setPos({
+      left: Math.max(4, Math.min(x, window.innerWidth - width - 4)),
+      top: Math.max(4, Math.min(y, window.innerHeight - height - 4)),
+    });
+    el.focus();
+  }, [x, y]);
+
+  useEffect(() => {
+    const down = (e: globalThis.MouseEvent) => {
+      if (!ref.current?.contains(e.target as Node)) onClose();
+    };
+    const key = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        e.stopPropagation();
+        onClose();
+      }
+    };
+    window.addEventListener("mousedown", down, true);
+    window.addEventListener("keydown", key, true);
+    window.addEventListener("blur", onClose);
+    window.addEventListener("resize", onClose);
+    return () => {
+      window.removeEventListener("mousedown", down, true);
+      window.removeEventListener("keydown", key, true);
+      window.removeEventListener("blur", onClose);
+      window.removeEventListener("resize", onClose);
+    };
+  }, [onClose]);
+
+  return (
+    <div className="menu" role="menu" ref={ref} tabIndex={-1} style={pos} onContextMenu={(e) => e.preventDefault()}>
+      {items.map((item, i) =>
+        item.separator ? (
+          <div className="menu-sep" role="separator" key={i} />
+        ) : (
+          <button
+            key={i}
+            role="menuitem"
+            className={`menu-item${item.danger ? " danger" : ""}`}
+            disabled={item.disabled}
+            onClick={() => {
+              onClose();
+              item.onClick?.();
+            }}
+          >
+            <span className="menu-icon">{item.icon}</span>
+            <span className="menu-label">{item.label}</span>
+            {item.hint && <span className="menu-hint">{item.hint}</span>}
+          </button>
+        ),
+      )}
+    </div>
+  );
+}

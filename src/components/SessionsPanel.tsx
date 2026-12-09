@@ -1,0 +1,338 @@
+import { useMemo, useState } from "react";
+import { ChevronDown, ChevronRight, Copy, Loader2, Pencil, Plug, Plus, RotateCw, Save, Search, Server, Trash2, X } from "lucide-react";
+import { api } from "../lib/api";
+import { activateTab, closeTab, openRecent, openSession, reconnectTab } from "../lib/connections";
+import { confirmAction, toast } from "../lib/dialogs";
+import { errorText, timeAgo } from "../lib/format";
+import { clearRecents, forgetRecent, saveRecent, useVisibleRecents } from "../lib/recents";
+import { useStore, type Tab } from "../lib/store";
+import type { Recent, SessionView } from "../lib/types";
+import { useContextMenu } from "./ContextMenu";
+
+const edit = (session?: SessionView) => useStore.setState({ sessionEditor: { session } });
+
+async function remove(session: SessionView) {
+  const ok = await confirmAction({
+    title: `Delete “${session.name}”?`,
+    message: "The saved session and its stored password are removed. The server isn't affected.",
+    confirmLabel: "Delete",
+    danger: true,
+  });
+  if (!ok) return;
+  try {
+    await api.sessions.remove(session.id);
+    useStore.setState((s) => ({ sessions: s.sessions.filter((x) => x.id !== session.id) }));
+  } catch (e) {
+    toast("error", `Couldn't delete the session. ${errorText(e)}`);
+  }
+}
+
+async function duplicate(session: SessionView) {
+  try {
+    const { id: _id, hasPassword: _p, hasPassphrase: _pp, ...rest } = session;
+    const copy = await api.sessions.save({ ...rest, name: `${session.name} copy` });
+    useStore.setState((s) => ({ sessions: [...s.sessions, copy] }));
+  } catch (e) {
+    toast("error", `Couldn't duplicate the session. ${errorText(e)}`);
+  }
+}
+
+const saveTab = (tab: Tab) => useStore.setState({ sessionEditor: { tabId: tab.id } });
+
+const hostLine = (t: Tab["target"]) => `${t.username}@${t.host}${t.port !== 22 ? `:${t.port}` : ""}`;
+
+/** Sessions that are open right now, with a Save button for the ones that aren't saved yet. */
+function OpenSessions({ tabs }: { tabs: Tab[] }) {
+  const activeTabId = useStore((s) => s.activeTabId);
+  const menu = useContextMenu();
+
+  return (
+    <section aria-label="Open sessions">
+      <div className="section-label">
+        Open now <span className="count">{tabs.length}</span>
+      </div>
+      {tabs.map((tab) => {
+        const saved = Boolean(tab.target.profileId);
+        return (
+          <div
+            key={tab.id}
+            className={`session open${tab.id === activeTabId ? " on" : ""}`}
+            role="button"
+            tabIndex={0}
+            title={saved ? undefined : "Not saved yet"}
+            onClick={() => activateTab(tab.id)}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) {
+                e.preventDefault();
+                activateTab(tab.id);
+              }
+            }}
+            onContextMenu={(e) =>
+              menu.open(e, [
+                { label: "Switch to tab", onClick: () => activateTab(tab.id) },
+                { label: "Save session…", icon: <Save size={14} />, disabled: saved, onClick: () => saveTab(tab) },
+                { separator: true },
+                {
+                  label: "Reconnect",
+                  icon: <RotateCw size={14} />,
+                  disabled: tab.status === "connecting" || tab.status === "connected",
+                  onClick: () => reconnectTab(tab.id),
+                },
+                { label: "Close", icon: <X size={14} />, onClick: () => closeTab(tab.id) },
+              ])
+            }
+          >
+            <span className="open-status">
+              {tab.status === "connecting" ? (
+                <Loader2 size={11} className="spin" aria-label="Connecting" />
+              ) : (
+                <span className={`status-dot ${tab.status}`} aria-label={tab.status} />
+              )}
+            </span>
+            <span className="session-text">
+              <span className="session-name">{tab.title}</span>
+              <span className="session-host">
+                {/* A quick-connect tab is titled by its address, so say what it is instead of repeating it. */}
+                {!saved && tab.title === hostLine(tab.target) ? "Not saved" : hostLine(tab.target)}
+              </span>
+            </span>
+            <span className="session-actions always">
+              {!saved && (
+                <button
+                  className="icon-btn"
+                  title="Save this session"
+                  aria-label={`Save ${tab.title}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    saveTab(tab);
+                  }}
+                >
+                  <Save size={14} />
+                </button>
+              )}
+              <button
+                className="icon-btn"
+                title="Close tab"
+                aria-label={`Close ${tab.title}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  closeTab(tab.id);
+                }}
+              >
+                <X size={14} />
+              </button>
+            </span>
+          </div>
+        );
+      })}
+      {menu.element}
+    </section>
+  );
+}
+
+const MAX_RECENT_SHOWN = 8;
+
+/** Servers connected to before but never saved. Kept across restarts. */
+function RecentSessions({ items }: { items: Recent[] }) {
+  const [showAll, setShowAll] = useState(false);
+  const menu = useContextMenu();
+  const shown = showAll ? items : items.slice(0, MAX_RECENT_SHOWN);
+
+  return (
+    <section aria-label="Recent connections">
+      <div className="section-label">
+        Recent <span className="count">{items.length}</span>
+        <button className="link-btn" onClick={() => void clearRecents()}>
+          Clear
+        </button>
+      </div>
+      {shown.map((r) => (
+        <div
+          key={r.id}
+          className="session recent"
+          role="button"
+          tabIndex={0}
+          title="Double-click to connect"
+          onDoubleClick={() => openRecent(r)}
+          onKeyDown={(e) => {
+            if (e.target === e.currentTarget && e.key === "Enter") openRecent(r);
+          }}
+          onContextMenu={(e) =>
+            menu.open(e, [
+              { label: "Connect", icon: <Plug size={14} />, onClick: () => openRecent(r) },
+              { label: "Save session…", icon: <Save size={14} />, onClick: () => saveRecent(r) },
+              { separator: true },
+              { label: "Remove from recent", icon: <X size={14} />, onClick: () => void forgetRecent(r.id) },
+            ])
+          }
+        >
+          <span className="dot" style={{ background: "var(--faint)" }} />
+          <span className="session-text">
+            <span className="session-name">
+              {r.username}@{r.host}
+            </span>
+            <span className="session-host">
+              {r.port !== 22 && `port ${r.port} · `}
+              {timeAgo(r.lastUsed)}
+            </span>
+          </span>
+          <span className="session-actions always">
+            <button className="icon-btn" title="Save this session" aria-label={`Save ${r.id}`} onClick={() => saveRecent(r)}>
+              <Save size={14} />
+            </button>
+            <button className="icon-btn" title="Connect" aria-label={`Connect to ${r.id}`} onClick={() => openRecent(r)}>
+              <Plug size={14} />
+            </button>
+            <button className="icon-btn reveal" title="Remove from recent" aria-label={`Remove ${r.id} from recent`} onClick={() => void forgetRecent(r.id)}>
+              <X size={14} />
+            </button>
+          </span>
+        </div>
+      ))}
+      {items.length > MAX_RECENT_SHOWN && (
+        <button className="link-btn more" onClick={() => setShowAll((v) => !v)}>
+          {showAll ? "Show fewer" : `Show all ${items.length}`}
+        </button>
+      )}
+      {menu.element}
+    </section>
+  );
+}
+
+export function SessionsPanel() {
+  const sessions = useStore((s) => s.sessions);
+  const tabs = useStore((s) => s.tabs);
+  const visibleRecents = useVisibleRecents();
+  const [query, setQuery] = useState("");
+  const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const menu = useContextMenu();
+
+  const openTabs = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return tabs.filter((t) => !q || [t.title, t.target.host, t.target.username].some((v) => v.toLowerCase().includes(q)));
+  }, [tabs, query]);
+
+  const recentItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return visibleRecents.filter((r) => !q || [r.host, r.username].some((v) => v.toLowerCase().includes(q)));
+  }, [visibleRecents, query]);
+
+  const groups = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    const matches = sessions.filter((s) =>
+      !q ? true : [s.name, s.host, s.username, s.folder ?? ""].some((v) => v.toLowerCase().includes(q)),
+    );
+    const byFolder = new Map<string, SessionView[]>();
+    for (const s of matches) {
+      const key = s.folder ?? "";
+      byFolder.set(key, [...(byFolder.get(key) ?? []), s]);
+    }
+    return [...byFolder.entries()]
+      .sort(([a], [b]) => (a === "" ? -1 : b === "" ? 1 : a.localeCompare(b)))
+      .map(([folder, items]) => ({ folder, items: items.sort((x, y) => x.name.localeCompare(y.name)) }));
+  }, [sessions, query]);
+
+  return (
+    <div className="panel">
+      <div className="panel-head">
+        <h2>Sessions</h2>
+        <button className="icon-btn" title="New session" aria-label="New session" onClick={() => edit()}>
+          <Plus size={16} />
+        </button>
+      </div>
+
+      {(sessions.length > 0 || recentItems.length > 0 || openTabs.length > 0) && (
+        <div className="search">
+          <Search size={14} />
+          <input
+            placeholder="Search sessions"
+            aria-label="Search sessions"
+            value={query}
+            spellCheck={false}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+        </div>
+      )}
+
+      <div className="panel-scroll">
+        {openTabs.length > 0 && <OpenSessions tabs={openTabs} />}
+        {recentItems.length > 0 && <RecentSessions items={recentItems} />}
+        {(openTabs.length > 0 || recentItems.length > 0) && sessions.length > 0 && groups.length > 0 && (
+          <div className="section-label">
+            Saved <span className="count">{sessions.length}</span>
+          </div>
+        )}
+        {sessions.length === 0 ? (
+          <div className="empty">
+            <Server size={28} />
+            <p>No saved sessions yet.</p>
+            <button className="btn primary" onClick={() => edit()}>
+              New session
+            </button>
+          </div>
+        ) : groups.length === 0 ? (
+          <div className="empty">
+            <p>Nothing matches “{query}”.</p>
+          </div>
+        ) : (
+          groups.map(({ folder, items }) => (
+            <section key={folder}>
+              {folder && (
+                <button
+                  className="group-head"
+                  aria-expanded={!collapsed[folder]}
+                  onClick={() => setCollapsed((c) => ({ ...c, [folder]: !c[folder] }))}
+                >
+                  {collapsed[folder] ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+                  {folder}
+                  <span className="count">{items.length}</span>
+                </button>
+              )}
+              {!collapsed[folder] &&
+                items.map((s) => (
+                  <div
+                    key={s.id}
+                    className="session"
+                    role="button"
+                    tabIndex={0}
+                    onDoubleClick={() => openSession(s)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") openSession(s);
+                    }}
+                    onContextMenu={(e) =>
+                      menu.open(e, [
+                        { label: "Connect", icon: <Plug size={14} />, onClick: () => openSession(s) },
+                        { separator: true },
+                        { label: "Edit…", icon: <Pencil size={14} />, onClick: () => edit(s) },
+                        { label: "Duplicate", icon: <Copy size={14} />, onClick: () => void duplicate(s) },
+                        { separator: true },
+                        { label: "Delete…", icon: <Trash2 size={14} />, danger: true, onClick: () => void remove(s) },
+                      ])
+                    }
+                  >
+                    <span className="dot" style={{ background: s.color ?? "var(--faint)" }} />
+                    <span className="session-text">
+                      <span className="session-name">{s.name}</span>
+                      <span className="session-host">
+                        {s.username}@{s.host}
+                        {s.port !== 22 && `:${s.port}`}
+                      </span>
+                    </span>
+                    <span className="session-actions">
+                      <button className="icon-btn" title="Edit" aria-label={`Edit ${s.name}`} onClick={() => edit(s)}>
+                        <Pencil size={14} />
+                      </button>
+                      <button className="icon-btn" title="Connect" aria-label={`Connect to ${s.name}`} onClick={() => openSession(s)}>
+                        <Plug size={14} />
+                      </button>
+                    </span>
+                  </div>
+                ))}
+            </section>
+          ))
+        )}
+      </div>
+      {menu.element}
+    </div>
+  );
+}

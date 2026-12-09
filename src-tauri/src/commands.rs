@@ -1,0 +1,307 @@
+//! The Tauri commands the UI calls. See `src/lib/api.ts` for the other side.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use tauri::ipc::{Channel, InvokeResponseBody};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+use crate::error::{AppError, Result};
+use crate::model::{
+    ConnectRequest, ConnectResult, ConnectTarget, DirListing, HostKeyPrompt, Recent, Session,
+    SessionInput, TransferEvent, VaultInfo,
+};
+use crate::ssh::{self, ShellCmd};
+use crate::store::SecretChange;
+use crate::state::{Events, Shared};
+use crate::{sftp, transfer};
+
+/// Delivers backend events to the UI as Tauri events.
+struct TauriEvents(AppHandle);
+
+impl Events for TauriEvents {
+    fn host_key_prompt(&self, prompt: &HostKeyPrompt) -> bool {
+        self.0.emit("hostkey://prompt", prompt).is_ok()
+    }
+
+    fn transfer(&self, event: &TransferEvent) {
+        let _ = self.0.emit("transfer://progress", event);
+    }
+
+    fn home_dir(&self) -> Option<PathBuf> {
+        self.0.path().home_dir().ok()
+    }
+}
+
+// Saved sessions
+
+#[tauri::command]
+pub fn sessions_list(state: State<'_, Shared>) -> Vec<Session> {
+    state.store.sessions()
+}
+
+#[tauri::command]
+pub fn session_save(state: State<'_, Shared>, input: SessionInput) -> Result<Session> {
+    let host = input.host.trim().to_string();
+    let username = input.username.trim().to_string();
+    if host.is_empty() {
+        return Err(AppError::msg("Enter a host name or IP address."));
+    }
+    if username.is_empty() {
+        return Err(AppError::msg("Enter a username."));
+    }
+    if input.port == 0 {
+        return Err(AppError::msg("Port must be between 1 and 65535."));
+    }
+
+    let blank = |s: Option<String>| s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let start_dir = blank(input.start_dir);
+    if let Some(dir) = &start_dir {
+        ssh::check_start_dir(dir)?;
+    }
+
+    // `None` keeps what is saved, an empty string removes it.
+    let change = |value: Option<&String>| match value {
+        None => SecretChange::Keep,
+        Some(v) if v.is_empty() => SecretChange::Clear,
+        Some(v) => SecretChange::Set(zeroize::Zeroizing::new(v.clone())),
+    };
+    let (password, passphrase) = match &input.secrets {
+        Some(s) => (change(s.password.as_ref()), change(s.passphrase.as_ref())),
+        None => (SecretChange::Keep, SecretChange::Keep),
+    };
+
+    let name = input.name.trim();
+    let session = Session {
+        id: input.id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
+        name: if name.is_empty() { host.clone() } else { name.to_string() },
+        host,
+        port: input.port,
+        username,
+        auth: input.auth,
+        private_key_path: blank(input.private_key_path),
+        start_dir,
+        folder: blank(input.folder),
+        color: blank(input.color),
+        // Filled in by the store from what is actually saved.
+        has_password: false,
+        has_passphrase: false,
+    };
+    state.store.save_session(session, password, passphrase)
+}
+
+#[tauri::command]
+pub fn session_delete(state: State<'_, Shared>, id: String) -> Result<()> {
+    state.store.remove_session(&id)
+}
+
+// Recent connections
+
+#[tauri::command]
+pub fn recents_list(state: State<'_, Shared>) -> Vec<Recent> {
+    state.store.recents()
+}
+
+/// Called after a successful connection to a server that isn't a saved session.
+/// Returns the updated list, newest first.
+#[tauri::command]
+pub fn recent_add(state: State<'_, Shared>, target: ConnectTarget) -> Result<Vec<Recent>> {
+    let host = target.host.trim();
+    let username = target.username.trim();
+    if host.is_empty() || username.is_empty() || target.port == 0 {
+        return Err(AppError::msg("That connection has no host, username or port to remember."));
+    }
+    if let Some(dir) = &target.start_dir {
+        ssh::check_start_dir(dir)?;
+    }
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs());
+    state.store.touch_recent(
+        host,
+        target.port,
+        username,
+        target.auth,
+        target.private_key_path,
+        target.start_dir,
+        now,
+    )
+}
+
+#[tauri::command]
+pub fn recent_remove(state: State<'_, Shared>, id: String) -> Result<Vec<Recent>> {
+    state.store.remove_recent(&id)
+}
+
+#[tauri::command]
+pub fn recents_clear(state: State<'_, Shared>) -> Result<()> {
+    state.store.clear_recents()
+}
+
+// SSH
+
+#[tauri::command]
+pub async fn ssh_connect(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    req: ConnectRequest,
+    output: Channel<InvokeResponseBody>,
+    closed: Channel<Option<String>>,
+) -> Result<ConnectResult> {
+    let output: ssh::Output = Arc::new(move |bytes| {
+        let _ = output.send(InvokeResponseBody::Raw(bytes));
+    });
+    let closed: ssh::OnClosed = Box::new(move |reason| {
+        let _ = closed.send(reason);
+    });
+    let events = Arc::new(TauriEvents(app));
+    Ok(ssh::connect(events, state.inner().clone(), req, output, closed).await)
+}
+
+#[tauri::command]
+pub fn ssh_write(state: State<'_, Shared>, conn_id: String, data: String) -> Result<()> {
+    state.conn(&conn_id)?.send(ShellCmd::Write(data.into_bytes()));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ssh_resize(state: State<'_, Shared>, conn_id: String, cols: u32, rows: u32) -> Result<()> {
+    state.conn(&conn_id)?.send(ShellCmd::Resize(cols.max(1), rows.max(1)));
+    Ok(())
+}
+
+#[tauri::command]
+pub fn ssh_disconnect(state: State<'_, Shared>, conn_id: String) {
+    if let Ok(conn) = state.conn(&conn_id) {
+        conn.send(ShellCmd::Close);
+    }
+}
+
+#[tauri::command]
+pub fn hostkey_respond(state: State<'_, Shared>, request_id: String, accept: bool) {
+    ssh::respond_host_key(state.inner(), &request_id, accept);
+}
+
+// SFTP
+
+#[tauri::command]
+pub async fn sftp_home(state: State<'_, Shared>, conn_id: String) -> Result<String> {
+    sftp::home(&*state.conn(&conn_id)?).await
+}
+
+#[tauri::command]
+pub async fn sftp_list(state: State<'_, Shared>, conn_id: String, path: String) -> Result<DirListing> {
+    sftp::list(&*state.conn(&conn_id)?, &path).await
+}
+
+#[tauri::command]
+pub async fn sftp_mkdir(state: State<'_, Shared>, conn_id: String, path: String) -> Result<()> {
+    sftp::mkdir(&*state.conn(&conn_id)?, &path).await
+}
+
+#[tauri::command]
+pub async fn sftp_rename(state: State<'_, Shared>, conn_id: String, from: String, to: String) -> Result<()> {
+    sftp::rename(&*state.conn(&conn_id)?, &from, &to).await
+}
+
+#[tauri::command]
+pub async fn sftp_remove(state: State<'_, Shared>, conn_id: String, path: String) -> Result<()> {
+    sftp::remove(&*state.conn(&conn_id)?, &path).await
+}
+
+#[tauri::command]
+pub async fn sftp_download(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    conn_id: String,
+    paths: Vec<String>,
+) -> Result<()> {
+    let events = Arc::new(TauriEvents(app.clone()));
+    transfer::download(app, events, state.inner().clone(), conn_id, paths).await
+}
+
+#[tauri::command]
+pub async fn sftp_upload(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    conn_id: String,
+    remote_dir: String,
+    local_paths: Option<Vec<String>>,
+    pick_folder: Option<bool>,
+) -> Result<()> {
+    let events = Arc::new(TauriEvents(app.clone()));
+    transfer::upload(
+        app,
+        events,
+        state.inner().clone(),
+        conn_id,
+        remote_dir,
+        local_paths,
+        pick_folder.unwrap_or(false),
+    )
+    .await
+}
+
+#[tauri::command]
+pub fn transfer_cancel(state: State<'_, Shared>, transfer_id: String) {
+    transfer::cancel(state.inner(), &transfer_id);
+}
+
+// The encrypted vault
+//
+// Key derivation takes a moment by design, so these run off the UI thread.
+
+async fn vault_task<T: Send + 'static>(
+    state: &State<'_, Shared>,
+    work: impl FnOnce(&Shared) -> Result<T> + Send + 'static,
+) -> Result<T> {
+    let shared = state.inner().clone();
+    tokio::task::spawn_blocking(move || work(&shared))
+        .await
+        .map_err(|e| AppError::msg(e.to_string()))?
+}
+
+#[tauri::command]
+pub fn vault_status(state: State<'_, Shared>) -> VaultInfo {
+    state.store.info()
+}
+
+#[tauri::command]
+pub async fn vault_unlock(state: State<'_, Shared>, password: zeroize::Zeroizing<String>) -> Result<VaultInfo> {
+    vault_task(&state, move |s| s.store.unlock(&password)).await
+}
+
+#[tauri::command]
+pub fn vault_lock(state: State<'_, Shared>) -> Result<VaultInfo> {
+    state.store.lock()
+}
+
+/// Sets the master password, or changes it (then `current` is required).
+#[tauri::command]
+pub async fn vault_set_password(
+    state: State<'_, Shared>,
+    password: zeroize::Zeroizing<String>,
+    current: Option<zeroize::Zeroizing<String>>,
+) -> Result<VaultInfo> {
+    vault_task(&state, move |s| s.store.set_password(&password, current.as_deref().map(String::as_str))).await
+}
+
+#[tauri::command]
+pub async fn vault_remove_password(state: State<'_, Shared>, current: zeroize::Zeroizing<String>) -> Result<VaultInfo> {
+    vault_task(&state, move |s| s.store.remove_password(&current)).await
+}
+
+#[tauri::command]
+pub fn vault_skip(state: State<'_, Shared>) -> Result<VaultInfo> {
+    state.store.skip_setup()
+}
+
+#[tauri::command]
+pub async fn vault_retry(state: State<'_, Shared>) -> Result<VaultInfo> {
+    vault_task(&state, |s| Ok(s.store.retry())).await
+}
+
+#[tauri::command]
+pub async fn vault_reset(state: State<'_, Shared>) -> Result<VaultInfo> {
+    vault_task(&state, |s| s.store.reset()).await
+}

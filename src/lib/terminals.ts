@@ -1,0 +1,290 @@
+// xterm.js instances live here, outside React, so a terminal keeps its
+// scrollback (and keeps receiving output) while its tab is in the background.
+
+import { FitAddon } from "@xterm/addon-fit";
+import { SearchAddon } from "@xterm/addon-search";
+import { WebLinksAddon } from "@xterm/addon-web-links";
+import { WebglAddon } from "@xterm/addon-webgl";
+import { Terminal } from "@xterm/xterm";
+import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
+import { openUrl } from "@tauri-apps/plugin-opener";
+import { api } from "./api";
+import { confirmAction } from "./dialogs";
+import { isMac } from "./platform";
+import { appShortcut } from "./shortcuts";
+import { searchDecorations, terminalTheme, type Theme } from "./theme";
+
+interface Entry {
+  term: Terminal;
+  fit: FitAddon;
+  search: SearchAddon;
+  host: HTMLDivElement;
+  opened: boolean;
+}
+
+const entries = new Map<string, Entry>();
+
+const FONT_FAMILY =
+  '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
+
+// Font size (shared by every terminal)
+
+const MIN_FONT = 9;
+const MAX_FONT = 28;
+const DEFAULT_FONT = 13;
+let fontSize = readNumber("santerm.fontSize", DEFAULT_FONT);
+const fontListeners = new Set<() => void>();
+
+function readNumber(key: string, fallback: number): number {
+  try {
+    const n = Number(localStorage.getItem(key));
+    return Number.isFinite(n) && n >= MIN_FONT && n <= MAX_FONT ? n : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+export const fontSizeStore = {
+  get: () => fontSize,
+  subscribe(cb: () => void) {
+    fontListeners.add(cb);
+    return () => fontListeners.delete(cb);
+  },
+  set(next: number) {
+    fontSize = Math.min(MAX_FONT, Math.max(MIN_FONT, Math.round(next)));
+    try {
+      localStorage.setItem("santerm.fontSize", String(fontSize));
+    } catch {
+      /* storage can be unavailable; the size just won't persist */
+    }
+    for (const e of entries.values()) {
+      e.term.options.fontSize = fontSize;
+      fitSoon(e);
+    }
+    fontListeners.forEach((l) => l());
+  },
+  zoom(delta: -1 | 0 | 1) {
+    this.set(delta === 0 ? DEFAULT_FONT : fontSize + delta);
+  },
+};
+
+// Size changes (for the status bar)
+
+type SizeListener = (id: string, cols: number, rows: number) => void;
+const sizeListeners = new Set<SizeListener>();
+export function onTerminalSize(cb: SizeListener) {
+  sizeListeners.add(cb);
+  return () => sizeListeners.delete(cb);
+}
+
+// Lifecycle
+
+export function createTerminal(id: string, theme: Theme): Terminal {
+  activeTheme = theme;
+  const term = new Terminal({
+    fontFamily: FONT_FAMILY,
+    fontSize,
+    lineHeight: 1.2,
+    cursorBlink: true,
+    cursorStyle: "bar",
+    cursorWidth: 2,
+    scrollback: 10_000,
+    allowProposedApi: true,
+    macOptionIsMeta: isMac,
+    theme: terminalTheme(theme),
+  });
+  const fit = new FitAddon();
+  const search = new SearchAddon();
+  term.loadAddon(fit);
+  term.loadAddon(search);
+  term.loadAddon(
+    new WebLinksAddon((_event, uri) => {
+      if (/^https?:\/\//i.test(uri)) void openUrl(uri);
+    }),
+  );
+
+  const host = document.createElement("div");
+  host.className = "term-host";
+  const entry: Entry = { term, fit, search, host, opened: false };
+  entries.set(id, entry);
+
+  term.onData((data) => {
+    void api.ssh.write(id, data).catch(() => {});
+  });
+  // Pastes the browser performs itself (Shift+Insert, middle click, the Edit
+  // menu) go through the same checks as ours.
+  host.addEventListener(
+    "paste",
+    (e) => {
+      const text = e.clipboardData?.getData("text/plain");
+      if (!text) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      void guardedPaste(id, text);
+    },
+    true,
+  );
+  term.onResize(({ cols, rows }) => {
+    void api.ssh.resize(id, cols, rows).catch(() => {});
+    sizeListeners.forEach((l) => l(id, cols, rows));
+  });
+
+  term.attachCustomKeyEventHandler((e) => {
+    if (e.type !== "keydown") return true;
+    // App shortcuts are handled once, at the window level.
+    if (appShortcut(e)) return false;
+
+    const key = e.key.toLowerCase();
+    const copyCombo = isMac
+      ? e.metaKey && key === "c"
+      : e.ctrlKey && key === "c" && (e.shiftKey || term.hasSelection());
+    if (copyCombo && term.hasSelection()) {
+      void writeText(term.getSelection()).catch(() => {});
+      if (!e.shiftKey) term.clearSelection();
+      return false;
+    }
+    const pasteCombo = isMac ? e.metaKey && key === "v" : e.ctrlKey && e.shiftKey && key === "v";
+    if (pasteCombo) {
+      void pasteInto(id);
+      return false;
+    }
+    return true;
+  });
+
+  return term;
+}
+
+export function getTerminal(id: string): Terminal | undefined {
+  return entries.get(id)?.term;
+}
+
+export function disposeTerminal(id: string) {
+  const e = entries.get(id);
+  if (!e) return;
+  e.term.dispose();
+  e.host.remove();
+  entries.delete(id);
+}
+
+/** Moves the terminal into `container` (opening it the first time). */
+export function attachTerminal(id: string, container: HTMLElement) {
+  const e = entries.get(id);
+  if (!e) return;
+  if (e.host.parentElement !== container) container.appendChild(e.host);
+  if (!e.opened) {
+    e.opened = true;
+    e.term.open(e.host);
+    try {
+      const gl = new WebglAddon();
+      gl.onContextLoss(() => gl.dispose());
+      e.term.loadAddon(gl);
+    } catch {
+      /* no WebGL here (some Linux setups): xterm falls back to its DOM renderer */
+    }
+  }
+  fitSoon(e);
+}
+
+const pendingFit = new WeakSet<Entry>();
+function fitSoon(e: Entry) {
+  if (pendingFit.has(e)) return;
+  pendingFit.add(e);
+  requestAnimationFrame(() => {
+    pendingFit.delete(e);
+    if (e.host.clientWidth === 0 || e.host.clientHeight === 0) return;
+    try {
+      e.fit.fit();
+    } catch {
+      /* container not measurable yet */
+    }
+  });
+}
+
+export function refit(id: string) {
+  const e = entries.get(id);
+  if (e) fitSoon(e);
+}
+
+export function focusTerminal(id: string) {
+  entries.get(id)?.term.focus();
+}
+
+let activeTheme: Theme = "dark";
+
+export function setTerminalTheme(theme: Theme) {
+  activeTheme = theme;
+  for (const e of entries.values()) e.term.options.theme = terminalTheme(theme);
+}
+
+export function terminalSize(id: string): { cols: number; rows: number } {
+  const t = entries.get(id)?.term;
+  return { cols: t?.cols ?? 80, rows: t?.rows ?? 24 };
+}
+
+// Clipboard & search
+
+// Pasted text loses control characters other than tab and line breaks. Copied web
+// text can hide an "end of paste" sequence that makes the rest run as typed input.
+// eslint-disable-next-line no-control-regex
+const PASTE_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
+
+/** The one way text gets into a terminal from the clipboard. */
+async function guardedPaste(id: string, raw: string) {
+  const term = entries.get(id)?.term;
+  if (!term) return;
+  const text = raw.replace(PASTE_CONTROL, "");
+  if (!text) return;
+
+  // With bracketed paste a newline can't run the text. Otherwise ask first.
+  const lines = text.replace(/\r?\n$/, "").split(/\r\n|\r|\n/).length;
+  if (lines > 1 && !term.modes.bracketedPasteMode) {
+    const ok = await confirmAction({
+      title: `Paste ${lines} lines?`,
+      message: "This terminal will run each line as soon as it arrives. Check the text before you continue.",
+      confirmLabel: "Paste",
+    });
+    if (!ok) return;
+  }
+  term.paste(text);
+}
+
+export async function pasteInto(id: string) {
+  const text = await readText().catch(() => "");
+  if (text) await guardedPaste(id, text);
+}
+
+export async function copySelection(id: string) {
+  const term = entries.get(id)?.term;
+  if (term?.hasSelection()) await writeText(term.getSelection()).catch(() => {});
+}
+
+export function hasSelection(id: string): boolean {
+  return entries.get(id)?.term.hasSelection() ?? false;
+}
+
+export function selectAll(id: string) {
+  entries.get(id)?.term.selectAll();
+}
+
+export function clearTerminal(id: string) {
+  entries.get(id)?.term.clear();
+}
+
+export interface SearchOptions {
+  caseSensitive: boolean;
+  regex: boolean;
+}
+
+export function findInTerminal(id: string, query: string, opts: SearchOptions, backwards = false): boolean {
+  const e = entries.get(id);
+  if (!e || !query) {
+    e?.search.clearDecorations();
+    return false;
+  }
+  const options = { ...opts, decorations: searchDecorations(activeTheme) };
+  return backwards ? e.search.findPrevious(query, options) : e.search.findNext(query, options);
+}
+
+export function clearSearch(id: string) {
+  entries.get(id)?.search.clearDecorations();
+}
