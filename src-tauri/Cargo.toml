@@ -1,6 +1,6 @@
 [package]
 name = "santerm"
-version = "0.1.1"
+version = "0.2.0"
 description = "SanTerm: a polished SSH terminal with a built-in SFTP file explorer"
 license = "MIT"
 edition = "2021"

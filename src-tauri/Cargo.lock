@@ -4413,7 +4413,7 @@ dependencies = [
 
 [[package]]
 name = "santerm"
-version = "0.1.1"
+version = "0.2.0"
 dependencies = [
  "argon2 0.5.3",
  "base64 0.22.1",
