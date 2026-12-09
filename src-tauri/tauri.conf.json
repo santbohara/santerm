@@ -19,7 +19,9 @@
         "minHeight": 560,
         "center": true,
         "decorations": false,
-        "dragDropEnabled": true
+        "dragDropEnabled": true,
+        "visible": false,
+        "backgroundColor": "#0e1218"
       }
     ],
     "security": {
@@ -38,6 +40,12 @@
       "icons/icon.ico"
     ],
     "shortDescription": "SSH terminal with a built-in file explorer",
+    "windows": {
+      "nsis": {
+        "installerIcon": "icons/icon.ico",
+        "uninstallerIcon": "icons/icon.ico"
+      }
+    },
     "macOS": {
       "minimumSystemVersion": "12.0"
     },
