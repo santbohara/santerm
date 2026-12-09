@@ -107,7 +107,13 @@ there are (it is padded to 4 KiB blocks).
   included in release builds.
 * The window may only use the few system features it needs: dragging and
   minimising the window, the clipboard, a file picker, and opening
-  `http(s)` links. Nothing else is granted.
+  `http(s)` links.
+* **Local terminals** start only shells SanTerm finds on your computer: your
+  login shell and those in `/etc/shells`, or PowerShell, Command Prompt, Git
+  Bash and WSL on Windows. The interface chooses one of these and can't supply a
+  program or arguments of its own. It can type into a running shell, as you do,
+  so a flaw that let hostile content run script inside the window would reach
+  your computer. The content security policy above is what guards against that.
 * Dependencies are scanned for known vulnerabilities in CI on every push and
   weekly (`cargo audit`, `npm audit`), GitHub Actions are pinned to commit
   hashes, and Dependabot keeps both current.

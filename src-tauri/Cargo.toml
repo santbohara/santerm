@@ -33,6 +33,7 @@ argon2 = "0.5"
 zeroize = { version = "1", features = ["derive", "serde"] }
 getrandom = "0.3"
 base64 = "0.22"
+portable-pty = "0.9.0"
 
 # Secrets go in the OS keychain: Keychain on macOS, Credential Manager on
 # Windows, Secret Service (GNOME Keyring / KWallet) on Linux.
@@ -41,6 +42,8 @@ keyring = { version = "3", features = ["apple-native"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
 keyring = { version = "3", features = ["windows-native"] }
+# The Windows build number, which the terminal needs for local shells.
+winreg = "0.10"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 keyring = { version = "3", features = ["sync-secret-service", "crypto-rust"] }

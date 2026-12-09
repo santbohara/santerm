@@ -16,6 +16,8 @@ export interface SessionView {
   startDir?: string;
   folder?: string;
   color?: string;
+  /** Set for a terminal on this computer: the shell to start. It has no server. */
+  shell?: string;
   hasPassword: boolean;
   hasPassphrase: boolean;
 }
@@ -40,6 +42,30 @@ export interface ConnectTarget {
   auth: AuthMethod;
   privateKeyPath?: string;
   startDir?: string;
+  /** A terminal on this computer instead of a server. */
+  shell?: string;
+}
+
+/** A shell installed on this computer. */
+export interface LocalShell {
+  id: string;
+  name: string;
+  /** A Linux distribution under Windows Subsystem for Linux. */
+  wsl: boolean;
+}
+
+export interface LocalShells {
+  shells: LocalShell[];
+  /** Only on Windows. */
+  windowsBuild?: number;
+}
+
+export interface LocalOpenRequest {
+  connId: string;
+  shell: string;
+  startDir?: string;
+  cols: number;
+  rows: number;
 }
 
 export interface ConnectRequest {

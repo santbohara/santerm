@@ -4,7 +4,7 @@
 
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { FileEntry, Recent, SessionView, TransferEvent, VaultInfo } from "../lib/types";
+import type { FileEntry, LocalShells, Recent, SessionView, TransferEvent, VaultInfo } from "../lib/types";
 
 const sessions: SessionView[] = [
   { id: "1", name: "prod-api", host: "10.20.0.14", port: 22, username: "deploy", auth: "key", hasPassword: false, hasPassphrase: true, folder: "Production", color: "#ef6a6a" },
@@ -56,6 +56,27 @@ const storeRecents = (list: Recent[]) => {
   }
   return list;
 };
+
+/** `?mock&os=windows` offers the shells a Windows computer would have. */
+const localShells = (os: string | null): LocalShells =>
+  os === "windows"
+    ? {
+        windowsBuild: 26100,
+        shells: [
+          { id: "pwsh", name: "PowerShell", wsl: false },
+          { id: "powershell", name: "Windows PowerShell", wsl: false },
+          { id: "cmd", name: "Command Prompt", wsl: false },
+          { id: "wsl:Ubuntu", name: "Ubuntu", wsl: true },
+        ],
+      }
+    : {
+        shells: [
+          { id: "shell:/bin/bash", name: "bash", wsl: false },
+          { id: "shell:/usr/bin/zsh", name: "zsh", wsl: false },
+        ],
+      };
+const LOCAL_PROMPT = "me@laptop:~$ ";
+const localConns = new Set<string>();
 
 const PROMPT = "\x1b[1;32mdeploy@prod-api\x1b[0m:\x1b[1;34m~\x1b[0m$ ";
 const enc = new TextEncoder();
@@ -204,6 +225,18 @@ export function installMock() {
           storeRecents([]);
           return null;
 
+        case "local_shells":
+          return localShells(params.get("os"));
+        case "local_open": {
+          const { connId, shell, startDir, output, closed } = a;
+          if (params.has("fail")) throw `Couldn't start ${shell}: no such file.`;
+          localConns.add(connId);
+          outputs.set(connId, (b) => output.onmessage?.(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
+          closers.set(connId, (reason) => closed.onmessage?.(reason));
+          ((window as any).__localOpens ??= []).push({ shell, startDir });
+          setTimeout(() => send(connId, LOCAL_PROMPT), 60);
+          return null;
+        }
         case "ssh_connect": {
           const { req, output, closed } = a;
           if (params.has("hostkey")) {
@@ -219,7 +252,7 @@ export function installMock() {
           setTimeout(() => send(req.connId, `Welcome to Ubuntu 24.04.1 LTS (GNU/Linux 6.8.0-45-generic x86_64)\r\n\r\n  System load:  0.12               Processes:             142\r\n  Memory usage: 38%                Users logged in:       2\r\n\r\nLast login: Tue Dec  8 09:41:22 2026 from 10.20.0.2\r\n${PROMPT}`), 80);
           return { ok: true };
         }
-        case "ssh_write": {
+        case "terminal_write": {
           // Everything the UI typed or pasted, so browser tests can assert on it.
           ((window as any).__sshWrites ??= []).push(a.data);
           let line = lines.get(a.connId) ?? "";
@@ -227,7 +260,7 @@ export function installMock() {
             if (ch === "\r") {
               send(a.connId, "\r\n");
               runCommand(a.connId, line.trim());
-              send(a.connId, PROMPT);
+              send(a.connId, localConns.has(a.connId) ? LOCAL_PROMPT : PROMPT);
               line = "";
             } else if (ch === "\x7f") {
               if (line) { line = line.slice(0, -1); send(a.connId, "\b \b"); }

@@ -9,7 +9,8 @@ const PANELS: { id: Panel; label: string; icon: typeof Server }[] = [
 export function Rail() {
   const panel = useStore((s) => s.panel);
   const open = useStore((s) => s.sidebarOpen);
-  const hasConnected = useStore((s) => s.tabs.some((t) => t.status === "connected"));
+  // The dot means "there are files to browse", which is only true for SSH tabs.
+  const hasConnected = useStore((s) => s.tabs.some((t) => t.status === "connected" && !t.target.shell));
 
   const choose = (id: Panel) => {
     // Clicking the open panel's icon collapses the sidebar.

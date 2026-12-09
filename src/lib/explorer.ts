@@ -169,7 +169,7 @@ export function openInTerminal(tabId: string, path: string) {
   }
   const quoted = `'${path.replace(/'/g, "'\\''")}'`;
   // Ctrl+U first clears anything half-typed so the cd isn't glued onto it.
-  void api.ssh.write(tabId, `\x15cd -- ${quoted}\n`).catch(() => {});
+  void api.terminal.write(tabId, `\x15cd -- ${quoted}\n`).catch(() => {});
 }
 
 export function copyPath(path: string) {

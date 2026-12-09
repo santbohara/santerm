@@ -6,8 +6,8 @@ use std::sync::{Arc, Mutex};
 use tokio::sync::oneshot;
 
 use crate::model::{HostKeyPrompt, TransferEvent};
-use crate::ssh::Conn;
 use crate::store::Store;
+use crate::terminal::Conn;
 
 /// How the backend talks to the UI and the OS. The app implements this over
 /// Tauri; tests implement it directly, so the SSH code needs no window.

@@ -22,38 +22,19 @@ use crate::model::{
     ConnectRequest, ConnectResult, FailCode, HostKeyPrompt, KnownHost, SecretKind,
 };
 use crate::state::{Events, Shared};
-
-/// Receives terminal output bytes.
-pub type Output = Arc<dyn Fn(Vec<u8>) + Send + Sync>;
-/// Called once when the shell ends; `None` means a normal logout.
-pub type OnClosed = Box<dyn FnOnce(Option<String>) + Send>;
+use crate::terminal::{self, Conn, OnClosed, Output, ShellCmd, FLUSH_BYTES, FLUSH_INTERVAL};
 
 const TCP_TIMEOUT: Duration = Duration::from_secs(20);
 const HOSTKEY_TIMEOUT: Duration = Duration::from_secs(180);
-const FLUSH_INTERVAL: Duration = Duration::from_millis(4);
-const FLUSH_BYTES: usize = 64 * 1024;
 
-pub enum ShellCmd {
-    Write(Vec<u8>),
-    Resize(u32, u32),
-    Close,
-}
-
-/// A live connection: the SSH handle, the shell's command queue, and a
-/// lazily opened SFTP session that shares the same TCP connection.
-pub struct Conn {
-    generation: String,
-    pub handle: Arc<Handle<SshHandler>>,
-    cmd: mpsc::UnboundedSender<ShellCmd>,
+/// One signed-in connection. Terminals and the file explorer open channels on it.
+pub struct SshLink {
+    handle: Handle<SshHandler>,
+    /// Opened on first use.
     sftp: AsyncMutex<Option<Arc<SftpSession>>>,
 }
 
-impl Conn {
-    pub fn send(&self, cmd: ShellCmd) {
-        let _ = self.cmd.send(cmd);
-    }
-
-    /// The SFTP session, opened on first use.
+impl SshLink {
     pub async fn sftp(&self) -> Result<Arc<SftpSession>> {
         let mut slot = self.sftp.lock().await;
         if let Some(s) = slot.as_ref() {
@@ -320,8 +301,8 @@ async fn connect_inner(
         }
     }
 
-    let handle = Arc::new(handle);
-    let channel = handle.channel_open_session().await?;
+    let link = Arc::new(SshLink { handle, sftp: AsyncMutex::new(None) });
+    let channel = link.handle.channel_open_session().await?;
     channel
         .request_pty(false, "xterm-256color", req.cols.max(1), req.rows.max(1), 0, 0, &[])
         .await?;
@@ -332,33 +313,15 @@ async fn connect_inner(
     }
 
     let (cmd_tx, cmd_rx) = mpsc::unbounded_channel();
-    let conn = Arc::new(Conn {
-        generation: uuid::Uuid::new_v4().to_string(),
-        handle: handle.clone(),
-        cmd: cmd_tx,
-        sftp: AsyncMutex::new(None),
-    });
-
-    // Replace any previous connection that used this id (reconnect).
-    if let Some(old) = state
-        .conns
-        .lock()
-        .unwrap()
-        .insert(req.conn_id.clone(), conn.clone())
-    {
-        old.send(ShellCmd::Close);
-    }
+    let conn = Arc::new(Conn::ssh(cmd_tx, link.clone()));
+    // Replaces any previous terminal with this id (reconnect).
+    terminal::register(&state, &req.conn_id, conn.clone());
 
     let conn_id = req.conn_id.clone();
     tokio::spawn(async move {
         let reason = run_shell(channel, cmd_rx, output).await;
-        {
-            let mut conns = state.conns.lock().unwrap();
-            if conns.get(&conn_id).map(|c| c.generation == conn.generation) == Some(true) {
-                conns.remove(&conn_id);
-            }
-        }
-        let _ = handle.disconnect(Disconnect::ByApplication, "", "en").await;
+        terminal::unregister(&state, &conn_id, &conn);
+        let _ = link.handle.disconnect(Disconnect::ByApplication, "", "en").await;
         closed(reason);
     });
 

@@ -31,6 +31,10 @@ pub struct Session {
     pub folder: Option<String>,
     #[serde(default)]
     pub color: Option<String>,
+    /// Set for a terminal on this computer: the shell to start. Such a session
+    /// has no host, port or username.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
     #[serde(default)]
     pub has_password: bool,
     #[serde(default)]
@@ -90,6 +94,8 @@ pub struct SessionInput {
     pub start_dir: Option<String>,
     pub folder: Option<String>,
     pub color: Option<String>,
+    #[serde(default)]
+    pub shell: Option<String>,
     pub secrets: Option<SessionSecrets>,
 }
 

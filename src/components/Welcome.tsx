@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
-import { Plug, Plus, X } from "lucide-react";
-import { openConnection, openRecent, openSession } from "../lib/connections";
+import { Plug, Plus, SquareTerminal, X } from "lucide-react";
+import { openConnection, openRecent, openSession, openShell } from "../lib/connections";
 import { parseTarget, timeAgo } from "../lib/format";
+import { targetLabel } from "../lib/local";
 import { clearRecents, forgetRecent, useVisibleRecents } from "../lib/recents";
 import { isMac } from "../lib/platform";
 import { useStore } from "../lib/store";
@@ -16,6 +17,7 @@ const AUTH: { value: AuthMethod; label: string }[] = [
 export function Welcome() {
   const sessions = useStore((s) => s.sessions);
   const recents = useVisibleRecents();
+  const shells = useStore((s) => s.localShells);
   const [input, setInput] = useState("");
   const [auth, setAuth] = useState<AuthMethod>("password");
   const [error, setError] = useState<string | null>(null);
@@ -83,6 +85,24 @@ export function Welcome() {
           </div>
         </form>
 
+        {shells.length > 0 && (
+          <section className="welcome-sessions">
+            <header>
+              <h2>This computer</h2>
+            </header>
+            <ul className="shell-list">
+              {shells.map((s) => (
+                <li key={s.id}>
+                  <button className="session-card" onClick={() => openShell(s)}>
+                    <SquareTerminal size={15} className="shell-ico" />
+                    <span className="session-name">{s.name}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
         <section className="welcome-sessions">
           <header>
             <h2>Saved sessions</h2>
@@ -103,10 +123,7 @@ export function Welcome() {
                       <span className="dot" style={{ background: s.color ?? "var(--faint)" }} />
                       <span className="session-text">
                         <span className="session-name">{s.name}</span>
-                        <span className="session-host">
-                          {s.username}@{s.host}
-                          {s.port !== 22 && `:${s.port}`}
-                        </span>
+                        <span className="session-host">{targetLabel(s)}</span>
                       </span>
                       <Plug size={15} className="go" />
                     </button>

@@ -9,7 +9,7 @@ use russh_sftp::protocol::FileType;
 
 use crate::error::Result;
 use crate::model::{DirListing, EntryKind, FileEntry};
-use crate::ssh::Conn;
+use crate::terminal::Conn;
 
 pub fn join(dir: &str, name: &str) -> String {
     if dir.ends_with('/') {

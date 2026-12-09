@@ -4,7 +4,8 @@ import { api } from "./api";
 import { askSecret } from "./dialogs";
 import { loadDir } from "./explorer";
 import { errorText, uid } from "./format";
-import { getTab, newExplorer, patchTab, useStore } from "./store";
+import { localTarget } from "./local";
+import { getTab, newExplorer, patchTab, useStore, type Tab } from "./store";
 import {
   createTerminal,
   disposeTerminal,
@@ -12,9 +13,10 @@ import {
   getTerminal,
   terminalSize,
 } from "./terminals";
-import type { ConnectResult, ConnectTarget, Recent, SessionView, SessionSecrets } from "./types";
+import type { ConnectResult, ConnectTarget, LocalShell, Recent, SessionView, SessionSecrets } from "./types";
 
 export function targetFromSession(s: SessionView): ConnectTarget {
+  if (s.shell) return localTarget(s.shell, s.startDir, s.id);
   return {
     profileId: s.id,
     host: s.host,
@@ -29,7 +31,8 @@ export function targetFromSession(s: SessionView): ConnectTarget {
 /** Opens a new tab and starts connecting. */
 export function openConnection(target: ConnectTarget, title: string, color?: string): string {
   const id = uid();
-  createTerminal(id, useStore.getState().theme);
+  const { theme, windowsBuild } = useStore.getState();
+  createTerminal(id, theme, target.shell ? windowsBuild : undefined);
   useStore.setState((s) => ({
     tabs: [
       ...s.tabs,
@@ -37,6 +40,8 @@ export function openConnection(target: ConnectTarget, title: string, color?: str
     ],
     activeTabId: id,
     explorers: { ...s.explorers, [id]: newExplorer() },
+    // There are no files to show for this computer.
+    panel: target.shell ? "sessions" : s.panel,
   }));
   void connectTab(id);
   return id;
@@ -44,6 +49,10 @@ export function openConnection(target: ConnectTarget, title: string, color?: str
 
 export function openSession(session: SessionView) {
   openConnection(targetFromSession(session), session.name, session.color);
+}
+
+export function openShell(shell: LocalShell) {
+  openConnection(localTarget(shell.id), shell.name);
 }
 
 /** Reconnects to a server from the recent list. It asks for the password again. */
@@ -63,7 +72,7 @@ export function openRecent(r: Recent) {
 
 /** Remembers a server we just connected to, unless it's already a saved session. */
 function rememberRecent(target: ConnectTarget) {
-  if (target.profileId) return;
+  if (target.profileId || target.shell) return;
   api.recents
     .add(target)
     .then((recents) => useStore.setState({ recents }))
@@ -77,6 +86,7 @@ export async function connectTab(id: string) {
   if (!tab) return;
   const generation = tab.generation + 1;
   patchTab(id, { status: "connecting", message: undefined, generation });
+  if (tab.target.shell) return openLocal(id, generation, tab.target);
 
   let secrets: SessionSecrets | undefined;
   let remember = false;
@@ -97,18 +107,18 @@ export async function connectTab(id: string) {
 
     if (!getTab(id)) {
       // The tab was closed while we were connecting.
-      if (result.ok) void api.ssh.disconnect(id);
+      if (result.ok) void api.terminal.close(id);
       return;
     }
 
     if (result.ok) {
-      patchTab(id, { status: "connected", message: undefined });
       rememberRecent(tab.target);
-      const size = terminalSize(id);
-      void api.ssh.resize(id, size.cols, size.rows).catch(() => {});
-      useStore.setState({ panel: "files", sidebarOpen: true });
+      if (!started(id, generation)) return;
+      // Leave the sidebar alone if the user has moved to a tab without files.
+      if (!hasNoFiles(getTab(useStore.getState().activeTabId ?? ""))) {
+        useStore.setState({ panel: "files", sidebarOpen: true });
+      }
       void loadDir(id);
-      if (useStore.getState().activeTabId === id) focusTerminal(id);
       return;
     }
 
@@ -135,6 +145,34 @@ export async function connectTab(id: string) {
   patchTab(id, { status: "error", message: "Too many failed attempts." });
 }
 
+async function openLocal(id: string, generation: number, target: ConnectTarget) {
+  const { cols, rows } = terminalSize(id);
+  try {
+    await api.local.open(
+      { connId: id, shell: target.shell!, startDir: target.startDir, cols, rows },
+      (bytes) => getTerminal(id)?.write(bytes),
+      (reason) => handleClosed(id, generation, reason),
+    );
+  } catch (e) {
+    if (getTab(id)) patchTab(id, { status: "error", message: errorText(e) });
+    return;
+  }
+  if (!getTab(id)) void api.terminal.close(id);
+  else started(id, generation);
+}
+
+/** Marks a new shell as live. False if it has already ended or been replaced. */
+function started(id: string, generation: number): boolean {
+  const tab = getTab(id);
+  if (!tab || tab.generation !== generation || tab.status !== "connecting") return false;
+  patchTab(id, { status: "connected", message: undefined });
+  // The window may have been resized while the shell was starting.
+  const size = terminalSize(id);
+  void api.terminal.resize(id, size.cols, size.rows).catch(() => {});
+  if (useStore.getState().activeTabId === id) focusTerminal(id);
+  return true;
+}
+
 function handleClosed(id: string, generation: number, reason?: string) {
   const tab = getTab(id);
   if (!tab || tab.generation !== generation) return;
@@ -155,11 +193,13 @@ export function reconnectTab(id: string) {
   void connectTab(id);
 }
 
+/** Ended and local tabs have no files, so the sidebar shows the sessions instead. */
+function hasNoFiles(tab: Tab | undefined): boolean {
+  return Boolean(tab && (tab.target.shell || tab.status === "closed" || tab.status === "error"));
+}
+
 export function activateTab(id: string) {
-  const { tabs, panel } = useStore.getState();
-  const status = tabs.find((t) => t.id === id)?.status;
-  // Landing on an ended tab: no files to show, so show the sessions instead.
-  const showSessions = panel === "files" && (status === "closed" || status === "error");
+  const showSessions = useStore.getState().panel === "files" && hasNoFiles(getTab(id));
   useStore.setState(showSessions ? { activeTabId: id, panel: "sessions" } : { activeTabId: id });
   requestAnimationFrame(() => focusTerminal(id));
 }
@@ -177,7 +217,7 @@ export function gotoTab(index: number) {
 }
 
 export function closeTab(id: string) {
-  void api.ssh.disconnect(id).catch(() => {});
+  void api.terminal.close(id).catch(() => {});
   disposeTerminal(id);
   useStore.setState((s) => {
     const i = s.tabs.findIndex((t) => t.id === id);
@@ -188,5 +228,5 @@ export function closeTab(id: string) {
     return { tabs, explorers, activeTabId, searchOpenFor: s.searchOpenFor === id ? null : s.searchOpenFor };
   });
   const next = useStore.getState().activeTabId;
-  if (next) requestAnimationFrame(() => focusTerminal(next));
+  if (next) activateTab(next);
 }

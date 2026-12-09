@@ -1272,6 +1272,26 @@ kbd {
   color: var(--faint);
 }
 
+/* Shells on this computer */
+
+.shell-ico {
+  flex-shrink: 0;
+  color: var(--muted);
+}
+/* The icon takes the room of a session's colour dot, so names line up. */
+.session .shell-ico {
+  margin: 0 -3px;
+}
+.welcome-sessions ul.shell-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.shell-list .session-card {
+  width: auto;
+  border: 1px solid var(--border);
+}
+
 /* statusbar */
 
 .statusbar {

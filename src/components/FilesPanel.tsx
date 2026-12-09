@@ -85,6 +85,19 @@ export function FilesPanel() {
       </div>
     );
   }
+  if (tab.target.shell) {
+    return (
+      <div className="panel">
+        <div className="panel-head">
+          <h2>Files</h2>
+        </div>
+        <div className="empty">
+          <Folder size={28} />
+          <p>Files are shown for SSH sessions. This tab is a terminal on this computer.</p>
+        </div>
+      </div>
+    );
+  }
   if (tab.status !== "connected" || !ex) {
     const waiting = tab.status === "connecting";
     return (

@@ -24,7 +24,9 @@ src/                 React interface
   lib/terminals.ts   xterm.js instances, kept outside React so background tabs keep their scrollback
   components/        tabs, sidebar panels, terminal, file explorer, dialogs
 src-tauri/src/
+  terminal.rs        a running terminal, over SSH or on this computer
   ssh.rs             connecting, host keys, sign-in, the shell
+  local.rs           finding and running the shells on this computer
   sftp.rs            listing, rename, new folder, delete
   transfer.rs        uploads and downloads with progress and cancel
   vault.rs           the encrypted file format

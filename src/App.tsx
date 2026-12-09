@@ -6,6 +6,7 @@ import { Upload } from "lucide-react";
 import { api } from "./lib/api";
 import { closeTab, cycleTab, gotoTab, reconnectTab } from "./lib/connections";
 import { handleTransfer, uploadPaths } from "./lib/explorer";
+import { loadLocalShells } from "./lib/local";
 import { appShortcut, endedSessionAction } from "./lib/shortcuts";
 import { hasChosenTheme, patchTab, persist, useStore } from "./lib/store";
 import { fontSizeStore, onTerminalSize, setTerminalTheme } from "./lib/terminals";
@@ -38,6 +39,7 @@ export function App() {
 
   // Saved sessions and recent connections load once the vault is open (see lib/vault.ts).
   useEffect(() => initVault(), []);
+  useEffect(() => loadLocalShells(), []);
 
   // Lock after a stretch of no keys or clicks, if the user asked for it.
   useEffect(() => {
@@ -101,7 +103,7 @@ export function App() {
         const p = event.payload;
         const { tabs, activeTabId } = useStore.getState();
         const active = tabs.find((t) => t.id === activeTabId);
-        const ready = active?.status === "connected";
+        const ready = active?.status === "connected" && !active.target.shell;
         if (p.type === "enter" || p.type === "over") setDropping(Boolean(ready));
         else if (p.type === "leave") setDropping(false);
         else if (p.type === "drop") {

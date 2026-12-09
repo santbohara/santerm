@@ -11,9 +11,11 @@ use crate::model::{
     ConnectRequest, ConnectResult, ConnectTarget, DirListing, HostKeyPrompt, Recent, Session,
     SessionInput, TransferEvent, VaultInfo,
 };
-use crate::ssh::{self, ShellCmd};
+use crate::local::{self, LocalShells};
+use crate::ssh;
 use crate::store::SecretChange;
 use crate::state::{Events, Shared};
+use crate::terminal::{self, ShellCmd};
 use crate::{sftp, transfer};
 
 /// Delivers backend events to the UI as Tauri events.
@@ -42,19 +44,21 @@ pub fn sessions_list(state: State<'_, Shared>) -> Vec<Session> {
 
 #[tauri::command]
 pub fn session_save(state: State<'_, Shared>, input: SessionInput) -> Result<Session> {
-    let host = input.host.trim().to_string();
-    let username = input.username.trim().to_string();
-    if host.is_empty() {
+    let blank = |s: Option<String>| s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
+    let shell = blank(input.shell);
+    let mut host = input.host.trim().to_string();
+    let mut username = input.username.trim().to_string();
+    let mut port = input.port;
+    if shell.is_some() {
+        (host, username, port) = (String::new(), String::new(), 0);
+    } else if host.is_empty() {
         return Err(AppError::msg("Enter a host name or IP address."));
-    }
-    if username.is_empty() {
+    } else if username.is_empty() {
         return Err(AppError::msg("Enter a username."));
-    }
-    if input.port == 0 {
+    } else if port == 0 {
         return Err(AppError::msg("Port must be between 1 and 65535."));
     }
 
-    let blank = |s: Option<String>| s.map(|v| v.trim().to_string()).filter(|v| !v.is_empty());
     let start_dir = blank(input.start_dir);
     if let Some(dir) = &start_dir {
         ssh::check_start_dir(dir)?;
@@ -67,22 +71,29 @@ pub fn session_save(state: State<'_, Shared>, input: SessionInput) -> Result<Ses
         Some(v) => SecretChange::Set(zeroize::Zeroizing::new(v.clone())),
     };
     let (password, passphrase) = match &input.secrets {
-        Some(s) => (change(s.password.as_ref()), change(s.passphrase.as_ref())),
-        None => (SecretChange::Keep, SecretChange::Keep),
+        Some(s) if shell.is_none() => (change(s.password.as_ref()), change(s.passphrase.as_ref())),
+        // A local terminal has no password to keep.
+        _ if shell.is_some() => (SecretChange::Clear, SecretChange::Clear),
+        _ => (SecretChange::Keep, SecretChange::Keep),
     };
 
     let name = input.name.trim();
     let session = Session {
         id: input.id.clone().unwrap_or_else(|| uuid::Uuid::new_v4().to_string()),
-        name: if name.is_empty() { host.clone() } else { name.to_string() },
+        name: match name {
+            "" if shell.is_some() => "Terminal".to_string(),
+            "" => host.clone(),
+            other => other.to_string(),
+        },
         host,
-        port: input.port,
+        port,
         username,
         auth: input.auth,
         private_key_path: blank(input.private_key_path),
         start_dir,
         folder: blank(input.folder),
         color: blank(input.color),
+        shell,
         // Filled in by the store from what is actually saved.
         has_password: false,
         has_passphrase: false,
@@ -138,7 +149,21 @@ pub fn recents_clear(state: State<'_, Shared>) -> Result<()> {
     state.store.clear_recents()
 }
 
-// SSH
+// Terminals
+
+/// Wraps the UI's two channels for the terminal code.
+fn channels(
+    output: Channel<InvokeResponseBody>,
+    closed: Channel<Option<String>>,
+) -> (terminal::Output, terminal::OnClosed) {
+    let output: terminal::Output = Arc::new(move |bytes| {
+        let _ = output.send(InvokeResponseBody::Raw(bytes));
+    });
+    let closed: terminal::OnClosed = Box::new(move |reason| {
+        let _ = closed.send(reason);
+    });
+    (output, closed)
+}
 
 #[tauri::command]
 pub async fn ssh_connect(
@@ -148,30 +173,55 @@ pub async fn ssh_connect(
     output: Channel<InvokeResponseBody>,
     closed: Channel<Option<String>>,
 ) -> Result<ConnectResult> {
-    let output: ssh::Output = Arc::new(move |bytes| {
-        let _ = output.send(InvokeResponseBody::Raw(bytes));
-    });
-    let closed: ssh::OnClosed = Box::new(move |reason| {
-        let _ = closed.send(reason);
-    });
+    let (output, closed) = channels(output, closed);
     let events = Arc::new(TauriEvents(app));
     Ok(ssh::connect(events, state.inner().clone(), req, output, closed).await)
 }
 
+// Finding and starting shells can take a moment (WSL especially), so both run
+// off the UI thread.
+
 #[tauri::command]
-pub fn ssh_write(state: State<'_, Shared>, conn_id: String, data: String) -> Result<()> {
+pub async fn local_shells() -> LocalShells {
+    tauri::async_runtime::spawn_blocking(local::list).await.unwrap_or_default()
+}
+
+#[allow(clippy::too_many_arguments)]
+#[tauri::command]
+pub async fn local_open(
+    app: AppHandle,
+    state: State<'_, Shared>,
+    conn_id: String,
+    shell: String,
+    cols: u32,
+    rows: u32,
+    start_dir: Option<String>,
+    output: Channel<InvokeResponseBody>,
+    closed: Channel<Option<String>>,
+) -> Result<()> {
+    let (output, closed) = channels(output, closed);
+    let home = app.path().home_dir().ok();
+    let state = state.inner().clone();
+    let request = local::LocalRequest { conn_id, shell, cols, rows, start_dir };
+    tauri::async_runtime::spawn_blocking(move || local::open(&state, home, request, output, closed))
+        .await
+        .map_err(|e| AppError::msg(format!("Couldn't start the terminal: {e}")))?
+}
+
+#[tauri::command]
+pub fn terminal_write(state: State<'_, Shared>, conn_id: String, data: String) -> Result<()> {
     state.conn(&conn_id)?.send(ShellCmd::Write(data.into_bytes()));
     Ok(())
 }
 
 #[tauri::command]
-pub fn ssh_resize(state: State<'_, Shared>, conn_id: String, cols: u32, rows: u32) -> Result<()> {
+pub fn terminal_resize(state: State<'_, Shared>, conn_id: String, cols: u32, rows: u32) -> Result<()> {
     state.conn(&conn_id)?.send(ShellCmd::Resize(cols.max(1), rows.max(1)));
     Ok(())
 }
 
 #[tauri::command]
-pub fn ssh_disconnect(state: State<'_, Shared>, conn_id: String) {
+pub fn terminal_close(state: State<'_, Shared>, conn_id: String) {
     if let Ok(conn) = state.conn(&conn_id) {
         conn.send(ShellCmd::Close);
     }

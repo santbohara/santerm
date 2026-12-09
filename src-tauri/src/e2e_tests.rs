@@ -22,7 +22,8 @@ use crate::model::{
     KnownHost, SecretKind, SessionSecrets, TransferEvent, TransferState,
 };
 use crate::sftp;
-use crate::ssh::{self, ShellCmd};
+use crate::ssh;
+use crate::terminal::{self, ShellCmd};
 use crate::state::{AppState, Events, Shared};
 use crate::store::Store;
 use crate::transfer;
@@ -134,9 +135,9 @@ fn request(cfg: &Cfg, id: &str, key: &str, secrets: Option<SessionSecrets>) -> C
 async fn connect(events: &Arc<TestEvents>, state: &Shared, req: ConnectRequest) -> Live {
     let output = Arc::new(Mutex::new(Vec::new()));
     let sink = output.clone();
-    let on_output: ssh::Output = Arc::new(move |bytes| sink.lock().unwrap().extend(bytes));
+    let on_output: terminal::Output = Arc::new(move |bytes| sink.lock().unwrap().extend(bytes));
     let (tx, closed) = oneshot::channel();
-    let on_closed: ssh::OnClosed = Box::new(move |reason| {
+    let on_closed: terminal::OnClosed = Box::new(move |reason| {
         let _ = tx.send(reason);
     });
     let result = ssh::connect(events.clone(), state.clone(), req, on_output, on_closed).await;
