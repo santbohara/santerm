@@ -4,6 +4,7 @@ import type {
   ConnectTarget,
   FileEntry,
   HostKeyPrompt,
+  LocalShell,
   Recent,
   SessionView,
   TransferEvent,
@@ -84,6 +85,9 @@ interface State {
   sessions: SessionView[];
   /** Servers connected to before without being saved, newest first. */
   recents: Recent[];
+  /** Shells found on this computer. */
+  localShells: LocalShell[];
+  windowsBuild?: number;
   tabs: Tab[];
   activeTabId: string | null;
   explorers: Record<string, ExplorerState>;
@@ -104,8 +108,9 @@ interface State {
   /**
    * `session` edits a saved session. `tabId` saves an open (unsaved) tab, and
    * `recent` saves a recent connection, each as a new session prefilled from it.
+   * `shell` starts a new session for a shell on this computer.
    */
-  sessionEditor: { session?: SessionView; tabId?: string; recent?: Recent } | null;
+  sessionEditor: { session?: SessionView; tabId?: string; recent?: Recent; shell?: string } | null;
   secretPrompt: SecretPromptState | null;
   confirm: ConfirmState | null;
   textPrompt: TextPromptState | null;
@@ -152,6 +157,7 @@ export function setTheme(theme: Theme) {
 export const useStore = create<State>(() => ({
   sessions: [],
   recents: [],
+  localShells: [],
   tabs: [],
   activeTabId: null,
   explorers: {},

@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Loader2, X } from "lucide-react";
 import { closeTab, reconnectTab } from "../lib/connections";
+import { shellName } from "../lib/local";
 import { isMac } from "../lib/platform";
 import { useStore, type Tab } from "../lib/store";
 import {
@@ -89,16 +90,22 @@ function TerminalPane({ tab, active }: { tab: Tab; active: boolean }) {
       {tab.status === "connecting" && (
         <div className="pane-state">
           <Loader2 size={22} className="spin" />
-          <p>
-            Connecting to <strong>{tab.target.username}@{tab.target.host}</strong>…
-          </p>
+          {tab.target.shell ? (
+            <p>
+              Starting <strong>{shellName(tab.target.shell)}</strong>…
+            </p>
+          ) : (
+            <p>
+              Connecting to <strong>{tab.target.username}@{tab.target.host}</strong>…
+            </p>
+          )}
         </div>
       )}
 
       {tab.status === "error" && (
         <div className="pane-state">
           <AlertTriangle size={24} className="warn-ico" />
-          <h3>Couldn't connect</h3>
+          <h3>{tab.target.shell ? "Couldn't start the terminal" : "Couldn't connect"}</h3>
           <p className="muted">{tab.message}</p>
           <div className="row center">
             <button className="btn primary" onClick={() => reconnectTab(tab.id)}>

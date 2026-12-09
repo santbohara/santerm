@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { targetLabel } from "../lib/local";
 import { useStore, type TabStatus } from "../lib/store";
 import { fontSizeStore } from "../lib/terminals";
 
@@ -6,6 +7,13 @@ const LABEL: Record<TabStatus, string> = {
   connecting: "Connecting",
   connected: "Connected",
   closed: "Disconnected",
+  error: "Failed",
+};
+
+const LOCAL_LABEL: Record<TabStatus, string> = {
+  connecting: "Starting",
+  connected: "Running",
+  closed: "Ended",
   error: "Failed",
 };
 
@@ -20,11 +28,8 @@ export function StatusBar() {
         {tab ? (
           <>
             <span className={`status-dot ${tab.status}`} />
-            <span>{LABEL[tab.status]}</span>
-            <span className="faint">
-              {tab.target.username}@{tab.target.host}
-              {tab.target.port !== 22 && `:${tab.target.port}`}
-            </span>
+            <span>{(tab.target.shell ? LOCAL_LABEL : LABEL)[tab.status]}</span>
+            <span className="faint">{targetLabel(tab.target)}</span>
           </>
         ) : (
           <span className="faint">No session open</span>

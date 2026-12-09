@@ -3,11 +3,13 @@ mod commands;
 mod e2e_tests;
 mod error;
 mod keystore;
+mod local;
 mod model;
 mod sftp;
 mod ssh;
 mod state;
 mod store;
+mod terminal;
 mod transfer;
 mod vault;
 
@@ -63,9 +65,11 @@ pub fn run() {
             commands::vault_retry,
             commands::vault_reset,
             commands::ssh_connect,
-            commands::ssh_write,
-            commands::ssh_resize,
-            commands::ssh_disconnect,
+            commands::local_shells,
+            commands::local_open,
+            commands::terminal_write,
+            commands::terminal_resize,
+            commands::terminal_close,
             commands::hostkey_respond,
             commands::sftp_home,
             commands::sftp_list,

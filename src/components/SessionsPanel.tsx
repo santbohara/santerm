@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
-import { ChevronDown, ChevronRight, Copy, Loader2, Pencil, Plug, Plus, RotateCw, Save, Search, Server, Trash2, X } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Loader2, Pencil, Play, Plug, Plus, RotateCw, Save, Search, Server, SquareTerminal, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
-import { activateTab, closeTab, openRecent, openSession, reconnectTab } from "../lib/connections";
+import { activateTab, closeTab, openRecent, openSession, openShell, reconnectTab } from "../lib/connections";
 import { confirmAction, toast } from "../lib/dialogs";
 import { errorText, timeAgo } from "../lib/format";
+import { shellName, targetLabel } from "../lib/local";
 import { clearRecents, forgetRecent, saveRecent, useVisibleRecents } from "../lib/recents";
 import { useStore, type Tab } from "../lib/store";
-import type { Recent, SessionView } from "../lib/types";
+import type { LocalShell, Recent, SessionView } from "../lib/types";
 import { useContextMenu } from "./ContextMenu";
 
 const edit = (session?: SessionView) => useStore.setState({ sessionEditor: { session } });
@@ -14,7 +15,9 @@ const edit = (session?: SessionView) => useStore.setState({ sessionEditor: { ses
 async function remove(session: SessionView) {
   const ok = await confirmAction({
     title: `Delete “${session.name}”?`,
-    message: "The saved session and its stored password are removed. The server isn't affected.",
+    message: session.shell
+      ? "The saved session is removed. Nothing on this computer is changed."
+      : "The saved session and its stored password are removed. The server isn't affected.",
     confirmLabel: "Delete",
     danger: true,
   });
@@ -39,7 +42,57 @@ async function duplicate(session: SessionView) {
 
 const saveTab = (tab: Tab) => useStore.setState({ sessionEditor: { tabId: tab.id } });
 
-const hostLine = (t: Tab["target"]) => `${t.username}@${t.host}${t.port !== 22 ? `:${t.port}` : ""}`;
+/** The shells installed on this computer. */
+function ThisComputer({ shells }: { shells: LocalShell[] }) {
+  const [collapsed, setCollapsed] = useState(false);
+  const menu = useContextMenu();
+  const saveShell = (shell: LocalShell) => useStore.setState({ sessionEditor: { shell: shell.id } });
+
+  return (
+    <section aria-label="This computer">
+      <button className="group-head" aria-expanded={!collapsed} onClick={() => setCollapsed((c) => !c)}>
+        {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
+        This computer
+        <span className="count">{shells.length}</span>
+      </button>
+      {!collapsed &&
+        shells.map((s) => (
+          <div
+            key={s.id}
+            className="session"
+            role="button"
+            tabIndex={0}
+            title="Double-click to open"
+            onDoubleClick={() => openShell(s)}
+            onKeyDown={(e) => {
+              if (e.target === e.currentTarget && e.key === "Enter") openShell(s);
+            }}
+            onContextMenu={(e) =>
+              menu.open(e, [
+                { label: "Open", icon: <Play size={14} />, onClick: () => openShell(s) },
+                { label: "Save as session…", icon: <Save size={14} />, onClick: () => saveShell(s) },
+              ])
+            }
+          >
+            <SquareTerminal size={15} className="shell-ico" />
+            <span className="session-text">
+              <span className="session-name">{s.name}</span>
+              {s.wsl && <span className="session-host">Linux (WSL)</span>}
+            </span>
+            <span className="session-actions">
+              <button className="icon-btn" title="Save as session" aria-label={`Save ${s.name} as a session`} onClick={() => saveShell(s)}>
+                <Save size={14} />
+              </button>
+              <button className="icon-btn" title="Open" aria-label={`Open ${s.name}`} onClick={() => openShell(s)}>
+                <Play size={14} />
+              </button>
+            </span>
+          </div>
+        ))}
+      {menu.element}
+    </section>
+  );
+}
 
 /** Sessions that are open right now, with a Save button for the ones that aren't saved yet. */
 function OpenSessions({ tabs }: { tabs: Tab[] }) {
@@ -93,7 +146,7 @@ function OpenSessions({ tabs }: { tabs: Tab[] }) {
               <span className="session-name">{tab.title}</span>
               <span className="session-host">
                 {/* A quick-connect tab is titled by its address, so say what it is instead of repeating it. */}
-                {!saved && tab.title === hostLine(tab.target) ? "Not saved" : hostLine(tab.target)}
+                {!saved && tab.title === targetLabel(tab.target) ? "Not saved" : targetLabel(tab.target)}
               </span>
             </span>
             <span className="session-actions always">
@@ -202,6 +255,7 @@ function RecentSessions({ items }: { items: Recent[] }) {
 export function SessionsPanel() {
   const sessions = useStore((s) => s.sessions);
   const tabs = useStore((s) => s.tabs);
+  const localShells = useStore((s) => s.localShells);
   const visibleRecents = useVisibleRecents();
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
@@ -212,6 +266,11 @@ export function SessionsPanel() {
     return tabs.filter((t) => !q || [t.title, t.target.host, t.target.username].some((v) => v.toLowerCase().includes(q)));
   }, [tabs, query]);
 
+  const shellItems = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return localShells.filter((s) => !q || s.name.toLowerCase().includes(q));
+  }, [localShells, query]);
+
   const recentItems = useMemo(() => {
     const q = query.trim().toLowerCase();
     return visibleRecents.filter((r) => !q || [r.host, r.username].some((v) => v.toLowerCase().includes(q)));
@@ -220,7 +279,11 @@ export function SessionsPanel() {
   const groups = useMemo(() => {
     const q = query.trim().toLowerCase();
     const matches = sessions.filter((s) =>
-      !q ? true : [s.name, s.host, s.username, s.folder ?? ""].some((v) => v.toLowerCase().includes(q)),
+      !q
+        ? true
+        : [s.name, s.host, s.username, s.folder ?? "", s.shell ? shellName(s.shell) : ""].some((v) =>
+            v.toLowerCase().includes(q),
+          ),
     );
     const byFolder = new Map<string, SessionView[]>();
     for (const s of matches) {
@@ -255,9 +318,10 @@ export function SessionsPanel() {
       )}
 
       <div className="panel-scroll">
+        {shellItems.length > 0 && <ThisComputer shells={shellItems} />}
         {openTabs.length > 0 && <OpenSessions tabs={openTabs} />}
         {recentItems.length > 0 && <RecentSessions items={recentItems} />}
-        {(openTabs.length > 0 || recentItems.length > 0) && sessions.length > 0 && groups.length > 0 && (
+        {(shellItems.length > 0 || openTabs.length > 0 || recentItems.length > 0) && groups.length > 0 && (
           <div className="section-label">
             Saved <span className="count">{sessions.length}</span>
           </div>
@@ -270,7 +334,7 @@ export function SessionsPanel() {
               New session
             </button>
           </div>
-        ) : groups.length === 0 ? (
+        ) : groups.length === 0 && shellItems.length + openTabs.length + recentItems.length === 0 ? (
           <div className="empty">
             <p>Nothing matches “{query}”.</p>
           </div>
@@ -313,10 +377,7 @@ export function SessionsPanel() {
                     <span className="dot" style={{ background: s.color ?? "var(--faint)" }} />
                     <span className="session-text">
                       <span className="session-name">{s.name}</span>
-                      <span className="session-host">
-                        {s.username}@{s.host}
-                        {s.port !== 22 && `:${s.port}`}
-                      </span>
+                      <span className="session-host">{targetLabel(s)}</span>
                     </span>
                     <span className="session-actions">
                       <button className="icon-btn" title="Edit" aria-label={`Edit ${s.name}`} onClick={() => edit(s)}>

@@ -6,12 +6,23 @@ import type {
   ConnectTarget,
   DirListing,
   HostKeyPrompt,
+  LocalOpenRequest,
+  LocalShells,
   Recent,
   SessionInput,
   SessionView,
   TransferEvent,
   VaultInfo,
 } from "./types";
+
+/** The two streams a terminal sends back: its output, and one note when it ends. */
+function channels(onData: (bytes: Uint8Array) => void, onClose: (reason?: string) => void) {
+  const output = new Channel<ArrayBuffer | number[]>();
+  output.onmessage = (m) => onData(new Uint8Array(m));
+  const closed = new Channel<string | null>();
+  closed.onmessage = (reason) => onClose(reason ?? undefined);
+  return { output, closed };
+}
 
 /**
  * Typed wrappers over the Rust commands in src-tauri. Command names are the
@@ -56,21 +67,26 @@ export const api = {
       req: ConnectRequest,
       onData: (bytes: Uint8Array) => void,
       onClose: (reason?: string) => void,
-    ) => {
-      const output = new Channel<ArrayBuffer | number[]>();
-      output.onmessage = (m) => onData(m instanceof ArrayBuffer ? new Uint8Array(m) : new Uint8Array(m));
-      const closed = new Channel<string | null>();
-      closed.onmessage = (reason) => onClose(reason ?? undefined);
-      return invoke<ConnectResult>("ssh_connect", { req, output, closed });
-    },
-    write: (connId: string, data: string) => invoke<void>("ssh_write", { connId, data }),
-    resize: (connId: string, cols: number, rows: number) =>
-      invoke<void>("ssh_resize", { connId, cols, rows }),
-    disconnect: (connId: string) => invoke<void>("ssh_disconnect", { connId }),
+    ) => invoke<ConnectResult>("ssh_connect", { req, ...channels(onData, onClose) }),
     respondHostKey: (requestId: string, accept: boolean) =>
       invoke<void>("hostkey_respond", { requestId, accept }),
     onHostKeyPrompt: (cb: (p: HostKeyPrompt) => void): Promise<UnlistenFn> =>
       listen<HostKeyPrompt>("hostkey://prompt", (e) => cb(e.payload)),
+  },
+
+  local: {
+    shells: () => invoke<LocalShells>("local_shells"),
+    /** Starts a shell on this computer; its output streams like an SSH session's. */
+    open: (req: LocalOpenRequest, onData: (bytes: Uint8Array) => void, onClose: (reason?: string) => void) =>
+      invoke<void>("local_open", { ...req, ...channels(onData, onClose) }),
+  },
+
+  /** Input, size and closing work the same for SSH and local terminals. */
+  terminal: {
+    write: (connId: string, data: string) => invoke<void>("terminal_write", { connId, data }),
+    resize: (connId: string, cols: number, rows: number) =>
+      invoke<void>("terminal_resize", { connId, cols, rows }),
+    close: (connId: string) => invoke<void>("terminal_close", { connId }),
   },
 
   sftp: {

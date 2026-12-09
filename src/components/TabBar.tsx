@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Loader2, LockKeyhole, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import { activateTab, closeTab, openConnection, reconnectTab } from "../lib/connections";
+import { targetLabel } from "../lib/local";
 import { isMac } from "../lib/platform";
 import { useStore, type Tab } from "../lib/store";
 import { lockNow } from "../lib/vault";
@@ -39,7 +40,7 @@ export function TabBar() {
             tabIndex={0}
             className="tab"
             style={tab.color ? { ["--tab-color" as string]: tab.color } : undefined}
-            title={`${tab.target.username}@${tab.target.host}`}
+            title={targetLabel(tab.target)}
             onMouseDown={(e) => {
               if (e.button === 1) e.preventDefault();
             }}

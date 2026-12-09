@@ -79,7 +79,8 @@ export function onTerminalSize(cb: SizeListener) {
 
 // Lifecycle
 
-export function createTerminal(id: string, theme: Theme): Terminal {
+/** `conptyBuild` is the Windows build number, for shells on this computer. */
+export function createTerminal(id: string, theme: Theme, conptyBuild?: number): Terminal {
   activeTheme = theme;
   const term = new Terminal({
     fontFamily: FONT_FAMILY,
@@ -92,6 +93,7 @@ export function createTerminal(id: string, theme: Theme): Terminal {
     allowProposedApi: true,
     macOptionIsMeta: isMac,
     theme: terminalTheme(theme),
+    ...(conptyBuild ? { windowsPty: { backend: "conpty" as const, buildNumber: conptyBuild } } : {}),
   });
   const fit = new FitAddon();
   const search = new SearchAddon();
@@ -109,7 +111,7 @@ export function createTerminal(id: string, theme: Theme): Terminal {
   entries.set(id, entry);
 
   term.onData((data) => {
-    void api.ssh.write(id, data).catch(() => {});
+    void api.terminal.write(id, data).catch(() => {});
   });
   // Pastes the browser performs itself (Shift+Insert, middle click, the Edit
   // menu) go through the same checks as ours.
@@ -125,7 +127,7 @@ export function createTerminal(id: string, theme: Theme): Terminal {
     true,
   );
   term.onResize(({ cols, rows }) => {
-    void api.ssh.resize(id, cols, rows).catch(() => {});
+    void api.terminal.resize(id, cols, rows).catch(() => {});
     sizeListeners.forEach((l) => l(id, cols, rows));
   });
 
