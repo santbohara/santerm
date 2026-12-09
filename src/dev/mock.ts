@@ -77,6 +77,8 @@ const localShells = (os: string | null): LocalShells =>
       };
 const LOCAL_PROMPT = "me@laptop:~$ ";
 const localConns = new Set<string>();
+/** Which connection each extra shell is on. */
+const shared = new Map<string, string>();
 
 const PROMPT = "\x1b[1;32mdeploy@prod-api\x1b[0m:\x1b[1;34m~\x1b[0m$ ";
 const enc = new TextEncoder();
@@ -237,8 +239,26 @@ export function installMock() {
           setTimeout(() => send(connId, LOCAL_PROMPT), 60);
           return null;
         }
+        case "ssh_open_shell": {
+          const { sourceId, connId, output, closed } = a;
+          // `?maxshells=N` stands in for a server's limit on shells per connection.
+          const root = shared.get(sourceId) ?? sourceId;
+          const used = 1 + [...shared.values()].filter((r) => r === root).length;
+          if (!outputs.has(sourceId) || used >= Number(params.get("maxshells") ?? 9)) throw "The server refused another shell.";
+          shared.set(connId, root);
+          outputs.set(connId, (b) => output.onmessage?.(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
+          closers.set(connId, (reason) => closed.onmessage?.(reason));
+          ((window as any).__shared ??= []).push({ connId, startDir: a.startDir });
+          setTimeout(() => send(connId, PROMPT), 60);
+          return null;
+        }
+        case "terminal_close":
+          shared.delete(a.connId);
+          return null;
         case "ssh_connect": {
           const { req, output, closed } = a;
+          ((window as any).__connects ??= []).push(req.connId);
+          shared.delete(req.connId);
           if (params.has("hostkey")) {
             const accepted = new Promise<boolean>((resolve) => (hostKeyAnswer = resolve));
             void emit("hostkey://prompt", { requestId: "demo", host: req.target.host, port: req.target.port, algorithm: "ssh-ed25519", fingerprint: "SHA256:rJ7vjdihWIfBLFL+5HfhcyH75AwmPPbdx0D1Mmem8wA", ...(params.get("hostkey") === "changed" ? { changedFrom: "SHA256:Qm3xk0P0aqzWn4v8cR2eYhT1oLd5uJbNfG7sXyZ9AaE" } : {}) });
@@ -246,6 +266,8 @@ export function installMock() {
           } else {
             await new Promise((r) => setTimeout(r, params.has("slow") ? 60_000 : 500));
           }
+          // `?secret` asks for a password, like a session that hasn't one saved.
+          if (params.has("secret") && !req.secrets?.password) return { ok: false, code: "secret-required", secret: "password", message: `Enter the password for ${req.target.username}@${req.target.host}.` };
           if (params.has("fail")) return { ok: false, code: "failed", message: `${req.target.host}:${req.target.port} refused the connection. Is an SSH server running on that port?` };
           outputs.set(req.connId, (b) => output.onmessage?.(b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength)));
           closers.set(req.connId, (reason) => closed.onmessage?.(reason));
@@ -255,6 +277,7 @@ export function installMock() {
         case "terminal_write": {
           // Everything the UI typed or pasted, so browser tests can assert on it.
           ((window as any).__sshWrites ??= []).push(a.data);
+          ((window as any).__writesTo ??= []).push([a.connId, a.data]);
           let line = lines.get(a.connId) ?? "";
           for (const ch of a.data as string) {
             if (ch === "\r") {
@@ -294,6 +317,9 @@ export function installMock() {
     },
     { shouldMockEvents: true },
   );
+
+  // Lets browser tests send output as if the server had.
+  (window as any).__mockSend = send;
 
   (window as any).__TAURI_INTERNALS__.metadata = {
     currentWindow: { label: "main" },

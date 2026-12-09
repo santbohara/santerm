@@ -5,6 +5,7 @@ import { api } from "../lib/api";
 import { openSession } from "../lib/connections";
 import { errorText, recentId } from "../lib/format";
 import { shellName } from "../lib/local";
+import { panesOf, SPLIT_SIZES } from "../lib/split";
 import { getTab, patchTab, useStore } from "../lib/store";
 import type { AuthMethod, SessionInput, SessionSecrets, SessionView } from "../lib/types";
 import { Modal } from "./Modal";
@@ -46,6 +47,7 @@ export function SessionDialog() {
       startDir: tab.target.startDir,
       shell: tab.target.shell,
       color: tab.color,
+      split: panesOf(useStore.getState().tabs, tab.group).length,
     }) ??
     (editor.shell ? { name: shellName(editor.shell), shell: editor.shell } : undefined);
 
@@ -68,6 +70,7 @@ export function SessionDialog() {
   const [startDir, setStartDir] = useState(base?.startDir ?? "");
   const [folder, setFolder] = useState(base?.folder ?? "");
   const [color, setColor] = useState(base?.color ?? "");
+  const [panes, setPanes] = useState<number>(SPLIT_SIZES.find((n) => n === base?.split) ?? 1);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -121,6 +124,7 @@ export function SessionDialog() {
         startDir: startDir || undefined,
         folder: folder || undefined,
         color: color || undefined,
+        split: panes > 1 ? panes : undefined,
       };
       const input: SessionInput = local
         ? { ...shared, name: name.trim() || shellName(shell), shell, host: "", port: 0, username: "", auth: "password" }
@@ -148,9 +152,12 @@ export function SessionDialog() {
           .then((recents) => useStore.setState({ recents }))
           .catch(() => {});
       }
-      // The open tab now belongs to the saved session.
-      if (tab) patchTab(tab.id, { title: saved.name, color: saved.color, target: { ...tab.target, profileId: saved.id } });
-      else if (connect) openSession(saved);
+      // The open tab, with all its panes, now belongs to the saved session.
+      if (tab) {
+        for (const pane of panesOf(useStore.getState().tabs, tab.group)) {
+          patchTab(pane.id, { title: saved.name, color: saved.color, target: { ...pane.target, profileId: saved.id } });
+        }
+      } else if (connect) openSession(saved);
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -386,6 +393,24 @@ export function SessionDialog() {
           </div>
           </>
         )}
+
+        <div className="field">
+          <span id="panes-label">Panes</span>
+          <div className="seg" role="radiogroup" aria-labelledby="panes-label">
+            {[1, ...SPLIT_SIZES].map((n) => (
+              <button
+                key={n}
+                type="button"
+                role="radio"
+                aria-checked={panes === n}
+                className={panes === n ? "on" : ""}
+                onClick={() => setPanes(n)}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <div className="field">
           <span id="color-label">Tab color</span>

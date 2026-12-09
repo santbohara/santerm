@@ -11,6 +11,7 @@ import type {
   Recent,
   SessionInput,
   SessionView,
+  ShellRequest,
   TransferEvent,
   VaultInfo,
 } from "./types";
@@ -68,6 +69,9 @@ export const api = {
       onData: (bytes: Uint8Array) => void,
       onClose: (reason?: string) => void,
     ) => invoke<ConnectResult>("ssh_connect", { req, ...channels(onData, onClose) }),
+    /** Another shell on an existing connection, without signing in again. */
+    openShell: (req: ShellRequest, onData: (bytes: Uint8Array) => void, onClose: (reason?: string) => void) =>
+      invoke<void>("ssh_open_shell", { ...req, ...channels(onData, onClose) }),
     respondHostKey: (requestId: string, accept: boolean) =>
       invoke<void>("hostkey_respond", { requestId, accept }),
     onHostKeyPrompt: (cb: (p: HostKeyPrompt) => void): Promise<UnlistenFn> =>

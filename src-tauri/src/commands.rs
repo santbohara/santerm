@@ -94,6 +94,7 @@ pub fn session_save(state: State<'_, Shared>, input: SessionInput) -> Result<Ses
         folder: blank(input.folder),
         color: blank(input.color),
         shell,
+        split: input.split.filter(|n| matches!(n, 2 | 4 | 6 | 8)),
         // Filled in by the store from what is actually saved.
         has_password: false,
         has_passphrase: false,

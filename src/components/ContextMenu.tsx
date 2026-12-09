@@ -70,9 +70,12 @@ function Menu({ x, y, items, onClose }: OpenMenu & { onClose: () => void }) {
     };
   }, [onClose]);
 
+  // Menus built from optional groups can leave separators with nothing between them.
+  const shown = items.filter((item, i) => !item.separator || (i > 0 && i < items.length - 1 && !items[i - 1].separator));
+
   return (
     <div className="menu" role="menu" ref={ref} tabIndex={-1} style={pos} onContextMenu={(e) => e.preventDefault()}>
-      {items.map((item, i) =>
+      {shown.map((item, i) =>
         item.separator ? (
           <div className="menu-sep" role="separator" key={i} />
         ) : (

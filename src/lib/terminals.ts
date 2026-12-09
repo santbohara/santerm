@@ -11,7 +11,9 @@ import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "./api";
 import { confirmAction } from "./dialogs";
 import { isMac } from "./platform";
+import { isTerminalReply } from "./replies";
 import { appShortcut } from "./shortcuts";
+import { broadcastTargets } from "./split";
 import { searchDecorations, terminalTheme, type Theme } from "./theme";
 
 interface Entry {
@@ -23,6 +25,9 @@ interface Entry {
 }
 
 const entries = new Map<string, Entry>();
+
+/** Set while a paste is being handed to each pane, so it isn't copied twice. */
+let pasting = false;
 
 const FONT_FAMILY =
   '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
@@ -112,6 +117,8 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
 
   term.onData((data) => {
     void api.terminal.write(id, data).catch(() => {});
+    if (pasting || isTerminalReply(data)) return;
+    for (const other of broadcastTargets(id)) void api.terminal.write(other, data).catch(() => {});
   });
   // Pastes the browser performs itself (Shift+Insert, middle click, the Edit
   // menu) go through the same checks as ours.
@@ -232,22 +239,32 @@ const PASTE_CONTROL = /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/g;
 
 /** The one way text gets into a terminal from the clipboard. */
 async function guardedPaste(id: string, raw: string) {
-  const term = entries.get(id)?.term;
-  if (!term) return;
+  const targets = () =>
+    [id, ...broadcastTargets(id)].map((pane) => entries.get(pane)?.term).filter((t): t is Terminal => Boolean(t));
+  const panes = targets();
   const text = raw.replace(PASTE_CONTROL, "");
-  if (!text) return;
+  if (!text || panes.length === 0) return;
 
   // With bracketed paste a newline can't run the text. Otherwise ask first.
   const lines = text.replace(/\r?\n$/, "").split(/\r\n|\r|\n/).length;
-  if (lines > 1 && !term.modes.bracketedPasteMode) {
+  if (lines > 1 && panes.some((t) => !t.modes.bracketedPasteMode)) {
     const ok = await confirmAction({
-      title: `Paste ${lines} lines?`,
-      message: "This terminal will run each line as soon as it arrives. Check the text before you continue.",
+      title: panes.length > 1 ? `Paste ${lines} lines into ${panes.length} panes?` : `Paste ${lines} lines?`,
+      message:
+        panes.length > 1
+          ? "Each pane will run the lines as soon as they arrive. Check the text before you continue."
+          : "This terminal will run each line as soon as it arrives. Check the text before you continue.",
       confirmLabel: "Paste",
     });
     if (!ok) return;
   }
-  term.paste(text);
+  // Each pane formats the paste for its own program.
+  pasting = true;
+  try {
+    targets().forEach((t) => t.paste(text));
+  } finally {
+    pasting = false;
+  }
 }
 
 export async function pasteInto(id: string) {

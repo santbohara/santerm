@@ -1052,14 +1052,122 @@ kbd {
   position: absolute;
   inset: 0;
 }
-.term-pane {
+/* One per tab. Hidden ones keep their size, so their terminals stay fitted. */
+.term-unit {
   position: absolute;
   inset: 0;
-  display: none;
+  display: grid;
+  visibility: hidden;
+}
+.term-unit.active {
+  visibility: visible;
+}
+.term-unit.split {
+  gap: 1px;
+  background: var(--border-strong);
+}
+.term-pane {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
   background: var(--bg);
 }
-.term-pane.active {
-  display: block;
+.term-pane.zoomed {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+}
+.pane-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+}
+
+/* split panes */
+
+.pane-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 26px;
+  padding: 0 4px 0 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-side);
+  color: var(--muted);
+  font-size: 12px;
+  cursor: default;
+}
+.term-pane.focused .pane-head {
+  background: var(--accent-soft);
+  box-shadow: inset 0 2px 0 var(--accent);
+  color: var(--text);
+}
+.pane-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pane-number {
+  color: var(--faint);
+}
+.pane-head .icon-btn {
+  width: 22px;
+  height: 22px;
+}
+/* Typing goes everywhere: every pane says so. */
+.term-unit.broadcasting {
+  background: var(--warn);
+  gap: 2px;
+  padding: 2px;
+}
+.term-unit.broadcasting .pane-head {
+  background: color-mix(in srgb, var(--warn) 20%, var(--bg-side));
+  box-shadow: inset 0 2px 0 var(--warn);
+  color: var(--text);
+}
+.pane-count {
+  flex-shrink: 0;
+  min-width: 17px;
+  padding: 0 4px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-s);
+  color: var(--muted);
+  font-size: 11px;
+  text-align: center;
+}
+.session-card .pane-count {
+  margin-left: auto;
+}
+.status-btn.broadcast {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.status-btn.broadcast.on,
+.status-btn.broadcast.on:hover {
+  padding: 0 8px;
+  background: color-mix(in srgb, var(--warn) 20%, transparent);
+  color: var(--warn);
+  font-weight: 600;
+}
+/* Less room in a pane, so its messages are tighter. */
+.split .pane-state {
+  gap: 6px;
+  padding: 10px;
+  overflow-y: auto;
+  justify-content: safe center;
+}
+.split .pane-state h3 {
+  font-size: 14px;
+}
+.split .banner {
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 6px 10px;
 }
 .term-mount {
   position: absolute;

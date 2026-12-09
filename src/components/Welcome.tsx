@@ -125,6 +125,11 @@ export function Welcome() {
                         <span className="session-name">{s.name}</span>
                         <span className="session-host">{targetLabel(s)}</span>
                       </span>
+                      {s.split && (
+                        <span className="pane-count" title={`Opens in ${s.split} panes`}>
+                          {s.split}
+                        </span>
+                      )}
                       <Plug size={15} className="go" />
                     </button>
                   </li>

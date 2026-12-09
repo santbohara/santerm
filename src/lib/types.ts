@@ -18,6 +18,8 @@ export interface SessionView {
   color?: string;
   /** Set for a terminal on this computer: the shell to start. It has no server. */
   shell?: string;
+  /** Panes the session opens in (2, 4, 6 or 8); unset means one. */
+  split?: number;
   hasPassword: boolean;
   hasPassphrase: boolean;
 }
@@ -58,6 +60,15 @@ export interface LocalShells {
   shells: LocalShell[];
   /** Only on Windows. */
   windowsBuild?: number;
+}
+
+export interface ShellRequest {
+  /** An open terminal whose connection the new one shares. */
+  sourceId: string;
+  connId: string;
+  startDir?: string;
+  cols: number;
+  rows: number;
 }
 
 export interface LocalOpenRequest {
