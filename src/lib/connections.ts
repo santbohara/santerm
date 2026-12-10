@@ -3,8 +3,10 @@
 import { api } from "./api";
 import { askSecret } from "./dialogs";
 import { loadDir } from "./explorer";
+import { followAfterConnect } from "./follow";
 import { errorText, uid } from "./format";
 import { localTarget } from "./local";
+import { isWindows } from "./platform";
 import { fitSidebar, panesOf, setFocused, stopBroadcasts, units } from "./split";
 import { getTab, newExplorer, patchTab, useStore, type Tab } from "./store";
 import {
@@ -48,6 +50,8 @@ export function openConnection(target: ConnectTarget, title: string, color?: str
   useStore.setState((s) => ({
     tabs: [...s.tabs, ...panes],
     activeTabId: group,
+    // Opened from the New tab page: the connection takes its place.
+    newTab: s.newTab === "active" ? "closed" : s.newTab,
     explorers: { ...s.explorers, ...explorersFor(panes) },
     splits: count > 1 ? { ...s.splits, [group]: { focused: group, broadcast: false } } : s.splits,
     // There are no files to show for this computer.
@@ -180,7 +184,10 @@ async function shareConnection(id: string, sourceId: string): Promise<boolean> {
     return false;
   }
   if (!getTab(id)) void api.terminal.close(id);
-  else if (started(id, generation)) void loadDir(id);
+  else if (started(id, generation)) {
+    void loadDir(id);
+    followAfterConnect(id);
+  }
   return true;
 }
 
@@ -226,6 +233,7 @@ async function connectTab(id: string, known?: SessionSecrets): Promise<SignedIn 
         useStore.setState((s) => (s.sidebarHiddenForSplit ? { panel: "files" } : { panel: "files", sidebarOpen: true }));
       }
       void loadDir(id);
+      followAfterConnect(id);
       return { secrets };
     }
 
@@ -266,7 +274,10 @@ async function openLocal(id: string, generation: number, target: ConnectTarget) 
     return;
   }
   if (!getTab(id)) void api.terminal.close(id);
-  else started(id, generation);
+  else if (started(id, generation) && !isWindows) {
+    void loadDir(id);
+    followAfterConnect(id);
+  }
 }
 
 /** Marks a new shell as live. False if it has already ended or been replaced. */
@@ -327,7 +338,8 @@ export function reconnectGroup(group: string) {
 
 /** Ended and local tabs have no files, so the sidebar shows the sessions instead. */
 function hasNoFiles(tab: Tab | undefined): boolean {
-  return Boolean(tab && (tab.target.shell || hasEnded(tab)));
+  // Local terminals have files too, except on Windows (the browser works in POSIX paths).
+  return Boolean(tab && ((tab.target.shell && isWindows) || hasEnded(tab)));
 }
 
 /** Makes a pane the current one. `focus: false` leaves the keyboard where the click put it. */
@@ -337,7 +349,8 @@ export function activateTab(id: string, focus = true) {
   if (!tab) return;
   const previous = state.tabs.find((t) => t.id === state.activeTabId);
   const showSessions = state.panel === "files" && hasNoFiles(tab);
-  useStore.setState(showSessions ? { activeTabId: id, panel: "sessions" } : { activeTabId: id });
+  const newTab = state.newTab === "active" ? "background" : state.newTab;
+  useStore.setState(showSessions ? { activeTabId: id, panel: "sessions", newTab } : { activeTabId: id, newTab });
   setFocused(tab.group, id);
   if (previous?.group !== tab.group) {
     stopBroadcasts(tab.group);
@@ -371,7 +384,7 @@ export function gotoTab(index: number) {
 
 /** Closes one pane (a whole tab, if it isn't split). */
 export function closeTab(id: string) {
-  const { tabs, activeTabId } = useStore.getState();
+  const { tabs, activeTabId, newTab } = useStore.getState();
   const tab = getTab(id);
   if (!tab) return;
   const panes = panesOf(tabs, tab.group);
@@ -407,8 +420,27 @@ export function closeTab(id: string) {
       searchOpenFor: s.searchOpenFor === id ? null : s.searchOpenFor,
     };
   });
-  if (next) activateTab(next);
+  if (next) activateTab(next, newTab !== "active");
+  // Closing a terminal behind the New tab page leaves the page on screen. With no
+  // terminals left, the dashboard is the whole window and needs no tab.
+  const left = useStore.getState().tabs.length;
+  useStore.setState({ newTab: left === 0 ? "closed" : newTab });
   fitSidebar();
+}
+
+/** The + button and Ctrl+Shift+T: the dashboard in a tab of its own. */
+export function openNewTab() {
+  const { tabs } = useStore.getState();
+  // With no terminals open the dashboard already fills the window.
+  if (tabs.length === 0) return useStore.setState({ sessionEditor: {} });
+  stopBroadcasts();
+  useStore.setState({ newTab: "active", searchOpenFor: null });
+}
+
+export function closeNewTab() {
+  const { newTab, activeTabId } = useStore.getState();
+  useStore.setState({ newTab: "closed" });
+  if (newTab === "active" && activeTabId) activateTab(activeTabId);
 }
 
 /** Closes a tab with all its panes. */

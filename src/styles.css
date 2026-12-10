@@ -335,6 +335,11 @@ kbd {
   padding-bottom: 1px;
 }
 
+.new-tab-icon {
+  flex-shrink: 0;
+  color: var(--faint);
+}
+
 .tab-title {
   flex: 1;
   min-width: 0;
@@ -951,11 +956,36 @@ kbd {
   text-overflow: ellipsis;
 }
 .file-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
   padding: 5px 14px;
   border-top: 1px solid var(--border);
   color: var(--faint);
   font-size: 12px;
   flex-shrink: 0;
+}
+
+.file-count {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.follow-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  white-space: nowrap;
+  cursor: pointer;
+  color: var(--muted);
+}
+
+.follow-toggle input {
+  margin: 0;
+  accent-color: var(--accent);
 }
 
 @container files (max-width: 330px) {
@@ -1278,6 +1308,15 @@ kbd {
 }
 
 /* welcome */
+
+/* The dashboard as a tab: covers the terminals without unmounting them. */
+.new-tab-page {
+  position: absolute;
+  inset: 0;
+  /* Above a zoomed pane (4); later in the page, so it wins the tie. Under the resizer (5). */
+  z-index: 4;
+  background: var(--bg);
+}
 
 .welcome {
   position: absolute;

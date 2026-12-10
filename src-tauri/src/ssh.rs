@@ -68,15 +68,22 @@ impl SshLink {
         if let Some(s) = slot.as_ref() {
             return Ok(s.clone());
         }
-        let channel = self.handle.channel_open_session().await?;
-        channel.request_subsystem(true, "sftp").await?;
-        let cfg = russh_sftp::client::Config {
-            max_concurrent_reads: 32,
-            max_concurrent_writes: 32,
-            request_timeout_secs: 30,
-            ..Default::default()
+        // A server that never answers would otherwise leave the file list empty forever.
+        let open = async {
+            let channel = self.handle.channel_open_session().await?;
+            channel.request_subsystem(true, "sftp").await?;
+            let cfg = russh_sftp::client::Config {
+                max_concurrent_reads: 32,
+                max_concurrent_writes: 32,
+                request_timeout_secs: 30,
+                ..Default::default()
+            };
+            Ok::<_, AppError>(SftpSession::new_with_config(channel.into_stream(), cfg).await?)
         };
-        let session = Arc::new(SftpSession::new_with_config(channel.into_stream(), cfg).await?);
+        let session = tokio::time::timeout(Duration::from_secs(20), open)
+            .await
+            .map_err(|_| AppError::msg("The server didn't start file browsing (SFTP) in time. Check that SFTP is enabled on it."))??;
+        let session = Arc::new(session);
         *slot = Some(session.clone());
         Ok(session)
     }

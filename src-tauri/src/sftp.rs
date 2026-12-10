@@ -1,5 +1,6 @@
 //! File browsing over SFTP. All remote paths are POSIX, whatever OS SanTerm
-//! itself runs on.
+//! itself runs on. Terminals on this computer are browsed on the local disk
+//! instead (see `localfs`).
 
 use std::future::Future;
 use std::pin::Pin;
@@ -8,6 +9,7 @@ use russh_sftp::client::SftpSession;
 use russh_sftp::protocol::FileType;
 
 use crate::error::Result;
+use crate::localfs;
 use crate::model::{DirListing, EntryKind, FileEntry};
 use crate::terminal::Conn;
 
@@ -24,11 +26,17 @@ pub fn basename(path: &str) -> &str {
 }
 
 pub async fn home(conn: &Conn) -> Result<String> {
+    if conn.link().is_none() {
+        return localfs::home().await;
+    }
     let sftp = conn.sftp().await?;
     Ok(sftp.canonicalize(".").await?.to_string())
 }
 
 pub async fn list(conn: &Conn, path: &str) -> Result<DirListing> {
+    if conn.link().is_none() {
+        return localfs::list(path.to_string()).await;
+    }
     let sftp = conn.sftp().await?;
     let dir = sftp.canonicalize(path).await?.to_string();
 
@@ -83,17 +91,26 @@ pub async fn list(conn: &Conn, path: &str) -> Result<DirListing> {
 }
 
 pub async fn mkdir(conn: &Conn, path: &str) -> Result<()> {
+    if conn.link().is_none() {
+        return localfs::mkdir(path.to_string()).await;
+    }
     conn.sftp().await?.create_dir(path.to_string()).await?;
     Ok(())
 }
 
 pub async fn rename(conn: &Conn, from: &str, to: &str) -> Result<()> {
+    if conn.link().is_none() {
+        return localfs::rename(from.to_string(), to.to_string()).await;
+    }
     conn.sftp().await?.rename(from.to_string(), to.to_string()).await?;
     Ok(())
 }
 
 /// Deletes a file, a symlink, or a folder tree. Symlinks are removed, not followed.
 pub async fn remove(conn: &Conn, path: &str) -> Result<()> {
+    if conn.link().is_none() {
+        return localfs::remove(path.to_string()).await;
+    }
     let sftp = conn.sftp().await?;
     remove_tree(&sftp, path.to_string(), 0).await
 }

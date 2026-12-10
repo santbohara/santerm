@@ -99,20 +99,22 @@ export function SecurityDialog() {
               />
             </Section>
 
-            {vault.keychainAvailable && (
-              <Section
-                title="Use the system keychain instead"
-                hint="Removes the password. SanTerm will open without asking, with the key held by your keychain."
-              >
-                <CurrentPasswordForm
-                  submitLabel="Remove password"
-                  onSubmit={async (current) => {
-                    applyVault(await api.vault.removePassword(current));
-                    toast("success", "Master password removed. The system keychain protects your data now.");
-                  }}
-                />
-              </Section>
-            )}
+            <Section
+              title="Remove master password"
+              hint={
+                vault.keychainAvailable
+                  ? "SanTerm will open without asking. Your data stays encrypted, with the key held by your system keychain."
+                  : "SanTerm will open without asking. Your data stays encrypted, with the key held by your system keychain, so the keychain must be running and unlocked."
+              }
+            >
+              <CurrentPasswordForm
+                submitLabel="Remove password"
+                onSubmit={async (current) => {
+                  applyVault(await api.vault.removePassword(current));
+                  toast("success", "Master password removed. The system keychain protects your data now.");
+                }}
+              />
+            </Section>
           </>
         )}
       </div>

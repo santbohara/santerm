@@ -1,11 +1,13 @@
 import { useEffect, useRef } from "react";
-import { Loader2, LockKeyhole, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { LayoutGrid, Loader2, LockKeyhole, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import {
   activateTab,
   closeGroup,
+  closeNewTab,
   focusedPane,
   hasEnded,
   openConnection,
+  openNewTab,
   reconnectGroup,
   reconnectTab,
   splitTab,
@@ -28,6 +30,7 @@ function StatusMark({ status }: { status: Tab["status"] }) {
 export function TabBar() {
   const tabs = useStore((s) => s.tabs);
   const activeTabId = useStore((s) => s.activeTabId);
+  const newTab = useStore((s) => s.newTab);
   const vault = useStore((s) => s.vault);
   const menu = useContextMenu();
   const strip = useRef<HTMLDivElement>(null);
@@ -35,7 +38,7 @@ export function TabBar() {
   // Keep the active tab in view when there are more tabs than room.
   useEffect(() => {
     strip.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeTabId, tabs.length]);
+  }, [activeTabId, tabs.length, newTab]);
 
   return (
     // The bar doubles as the window's title bar: empty space drags the window
@@ -46,7 +49,7 @@ export function TabBar() {
         {units(tabs).map((panes) => {
           const tab = panes[0];
           const split = panes.length > 1;
-          const selected = panes.some((t) => t.id === activeTabId);
+          const selected = newTab !== "active" && panes.some((t) => t.id === activeTabId);
           const status = unitStatus(panes);
           const ended = panes.some(hasEnded);
           const select = () => activateTab(focusedPane(panes));
@@ -111,13 +114,40 @@ export function TabBar() {
             </div>
           );
         })}
+        {newTab !== "closed" && (
+          <div
+            role="tab"
+            aria-selected={newTab === "active"}
+            tabIndex={0}
+            className="tab new-tab"
+            title="New tab"
+            onMouseDown={(e) => {
+              if (e.button === 1) e.preventDefault();
+            }}
+            onAuxClick={(e) => {
+              if (e.button === 1) closeNewTab();
+            }}
+            onClick={openNewTab}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") openNewTab();
+            }}
+          >
+            <LayoutGrid size={13} className="new-tab-icon" />
+            <span className="tab-title">New tab</span>
+            <button
+              className="tab-close"
+              aria-label="Close New tab"
+              onClick={(e) => {
+                e.stopPropagation();
+                closeNewTab();
+              }}
+            >
+              <X size={13} />
+            </button>
+          </div>
+        )}
       </div>
-      <button
-        className="icon-btn tab-add"
-        title="New session"
-        aria-label="New session"
-        onClick={() => useStore.setState({ sessionEditor: {} })}
-      >
+      <button className="icon-btn tab-add" title="New tab" aria-label="New tab" onClick={openNewTab}>
         <Plus size={16} />
       </button>
       <div className="drag-fill" data-tauri-drag-region />

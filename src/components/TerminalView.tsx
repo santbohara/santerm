@@ -127,7 +127,9 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
       style={span > 1 ? { gridColumn: `span ${span}` } : undefined}
       ref={pane}
       onMouseDownCapture={claim}
-      onContextMenu={(e) =>
+      onContextMenu={(e) => {
+        // The menu hands focus back to whatever had it, so make that this terminal.
+        focusTerminal(tab.id);
         menu.open(e, [
           { label: "Copy", hint: copyHint, disabled: !hasSelection(tab.id), onClick: () => void copySelection(tab.id) },
           { label: "Paste", hint: pasteHint, onClick: () => void pasteInto(tab.id) },
@@ -150,8 +152,8 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
                 { label: "Close pane", onClick: () => closeTab(tab.id) },
               ]
             : []),
-        ])
-      }
+        ]);
+      }}
     >
       {split && (
         <header
