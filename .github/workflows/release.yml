@@ -95,6 +95,12 @@ jobs:
             if (Test-Path $f) { Copy-Item $f portable/ }
           }
           Compress-Archive -Path portable/* -DestinationPath $zip
+          # A rerun (or a manual run after the tag's) uploads to the same draft: replace the old zip.
+          $api = "https://api.github.com/repos/${{ github.repository }}/releases"
+          $auth = @{ Authorization = "Bearer $env:GH_TOKEN" }
+          Invoke-RestMethod -Uri "$api/$env:RELEASE_ID/assets?per_page=100" -Headers $auth |
+            Where-Object { $_.name -eq $zip } |
+            ForEach-Object { Invoke-RestMethod -Method Delete -Uri "$api/assets/$($_.id)" -Headers $auth }
           Invoke-RestMethod -Method Post `
             -Uri "https://uploads.github.com/repos/${{ github.repository }}/releases/$env:RELEASE_ID/assets?name=$zip" `
             -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; "Content-Type" = "application/zip" } `
