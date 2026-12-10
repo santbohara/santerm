@@ -22,6 +22,8 @@ interface Entry {
   search: SearchAddon;
   host: HTMLDivElement;
   opened: boolean;
+  /** When output last arrived, to tell when the shell has gone quiet. */
+  lastOutput: number;
 }
 
 const entries = new Map<string, Entry>();
@@ -82,6 +84,31 @@ export function onTerminalSize(cb: SizeListener) {
   return () => sizeListeners.delete(cb);
 }
 
+// Folder reports (OSC 7)
+
+type CwdListener = (id: string, path: string) => void;
+const cwdListeners = new Set<CwdListener>();
+export function onTerminalCwd(cb: CwdListener) {
+  cwdListeners.add(cb);
+  return () => cwdListeners.delete(cb);
+}
+
+function parseOsc7(data: string): string | null {
+  const m = /^file:\/\/[^/]*(\/[^\x00-\x1f]*)$/.exec(data);
+  if (!m) return null;
+  try {
+    return decodeURIComponent(m[1]);
+  } catch {
+    return m[1];
+  }
+}
+
+/** Milliseconds since the terminal last printed anything. */
+export function quietFor(id: string): number {
+  const e = entries.get(id);
+  return e ? Date.now() - e.lastOutput : 0;
+}
+
 // Lifecycle
 
 /** `conptyBuild` is the Windows build number, for shells on this computer. */
@@ -112,7 +139,7 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
 
   const host = document.createElement("div");
   host.className = "term-host";
-  const entry: Entry = { term, fit, search, host, opened: false };
+  const entry: Entry = { term, fit, search, host, opened: false, lastOutput: Date.now() };
   entries.set(id, entry);
 
   term.onData((data) => {
@@ -133,6 +160,15 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
     },
     true,
   );
+  term.onWriteParsed(() => {
+    entry.lastOutput = Date.now();
+  });
+  // OSC 7: the shell reports its folder (file://host/path) at each prompt.
+  term.parser.registerOscHandler(7, (data) => {
+    const path = parseOsc7(data);
+    if (path) cwdListeners.forEach((l) => l(id, path));
+    return true;
+  });
   term.onResize(({ cols, rows }) => {
     void api.terminal.resize(id, cols, rows).catch(() => {});
     sizeListeners.forEach((l) => l(id, cols, rows));
@@ -148,12 +184,16 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
       ? e.metaKey && key === "c"
       : e.ctrlKey && key === "c" && (e.shiftKey || term.hasSelection());
     if (copyCombo && term.hasSelection()) {
+      e.preventDefault();
       void writeText(term.getSelection()).catch(() => {});
       if (!e.shiftKey) term.clearSelection();
       return false;
     }
     const pasteCombo = isMac ? e.metaKey && key === "v" : e.ctrlKey && e.shiftKey && key === "v";
     if (pasteCombo) {
+      // Returning false doesn't cancel the event, and the webview would then run its
+      // own paste (WebKitGTK: Ctrl+Shift+V), which the paste listener above pastes again.
+      e.preventDefault();
       void pasteInto(id);
       return false;
     }

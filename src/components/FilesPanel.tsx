@@ -44,6 +44,8 @@ import {
   uploadHere,
   visibleEntries,
 } from "../lib/explorer";
+import { setFollowTerminal } from "../lib/follow";
+import { isWindows } from "../lib/platform";
 import { breadcrumbs, dirname, formatDate, formatSize } from "../lib/format";
 import { useStore, type ExplorerState, type SortKey, type Tab } from "../lib/store";
 import type { FileEntry, TransferEvent } from "../lib/types";
@@ -85,7 +87,7 @@ export function FilesPanel() {
       </div>
     );
   }
-  if (tab.target.shell) {
+  if (tab.target.shell && isWindows) {
     return (
       <div className="panel">
         <div className="panel-head">
@@ -93,7 +95,7 @@ export function FilesPanel() {
         </div>
         <div className="empty">
           <Folder size={28} />
-          <p>Files are shown for SSH sessions. This tab is a terminal on this computer.</p>
+          <p>Files for terminals on this computer aren't available on Windows yet.</p>
         </div>
       </div>
     );
@@ -129,6 +131,14 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
   const cursor = useRef<string | null>(null);
   const [editingPath, setEditingPath] = useState(false);
   const [draft, setDraft] = useState("");
+  const follow = useStore((s) => s.followTerminal);
+  // A terminal on this computer: its files are already here, so nothing to upload or download.
+  const local = Boolean(tab.target.shell);
+
+  // A connected pane whose folder was never loaded (the first load was missed): load it now.
+  useEffect(() => {
+    if (!ex.cwd && !ex.loading && !ex.error) void loadDir(id);
+  }, [id, ex.cwd, ex.loading, ex.error]);
 
   const rows = useMemo(
     () => visibleEntries(ex.entries, ex.showHidden, ex.sortKey, ex.sortDir),
@@ -231,7 +241,7 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
     const one = targets.length === 1 ? targets[0] : null;
     const items: MenuItem[] = [
       ...(one?.isDir ? [{ label: "Open", icon: <FolderOpen size={14} />, onClick: () => void loadDir(id, one.path) }] : []),
-      { label: "Download…", icon: <Download size={14} />, onClick: () => void downloadEntries(id, targets) },
+      ...(local ? [] : [{ label: "Download…", icon: <Download size={14} />, onClick: () => void downloadEntries(id, targets) }]),
       { separator: true },
       ...(one ? [{ label: "Rename…", icon: <Pencil size={14} />, hint: "F2", onClick: () => void renameEntry(id, one) }] : []),
       { label: "Delete…", icon: <Trash2 size={14} />, danger: true, hint: "Del", onClick: () => void deleteEntries(id, targets) },
@@ -252,8 +262,12 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
 
   const folderMenu = (): MenuItem[] => [
     { label: "New folder…", icon: <FolderPlus size={14} />, onClick: () => void createFolder(id) },
-    { label: "Upload files…", icon: <Upload size={14} />, onClick: () => void uploadHere(id) },
-    { label: "Upload folder…", icon: <Upload size={14} />, onClick: () => void uploadHere(id, true) },
+    ...(local
+      ? []
+      : [
+          { label: "Upload files…", icon: <Upload size={14} />, onClick: () => void uploadHere(id) },
+          { label: "Upload folder…", icon: <Upload size={14} />, onClick: () => void uploadHere(id, true) },
+        ]),
     { separator: true },
     { label: "Refresh", icon: <RefreshCw size={14} />, onClick: () => void refresh(id) },
     { label: "Open terminal here", icon: <SquareTerminal size={14} />, onClick: () => openInTerminal(id, ex.cwd) },
@@ -287,29 +301,33 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
         <button className="icon-btn" title="New folder" aria-label="New folder" onClick={() => void createFolder(id)}>
           <FolderPlus size={16} />
         </button>
-        <button
-          className="icon-btn"
-          title="Upload"
-          aria-label="Upload"
-          onClick={(e) => {
-            const r = e.currentTarget.getBoundingClientRect();
-            menu.openAt(r.left, r.bottom + 4, [
-              { label: "Upload files…", icon: <Upload size={14} />, onClick: () => void uploadHere(id) },
-              { label: "Upload folder…", icon: <Upload size={14} />, onClick: () => void uploadHere(id, true) },
-            ]);
-          }}
-        >
-          <Upload size={16} />
-        </button>
-        <button
-          className="icon-btn"
-          title="Download selected"
-          aria-label="Download selected"
-          disabled={selectedEntries.length === 0}
-          onClick={() => void downloadEntries(id, selectedEntries)}
-        >
-          <Download size={16} />
-        </button>
+        {!local && (
+          <>
+            <button
+              className="icon-btn"
+              title="Upload"
+              aria-label="Upload"
+              onClick={(e) => {
+                const r = e.currentTarget.getBoundingClientRect();
+                menu.openAt(r.left, r.bottom + 4, [
+                  { label: "Upload files…", icon: <Upload size={14} />, onClick: () => void uploadHere(id) },
+                  { label: "Upload folder…", icon: <Upload size={14} />, onClick: () => void uploadHere(id, true) },
+                ]);
+              }}
+            >
+              <Upload size={16} />
+            </button>
+            <button
+              className="icon-btn"
+              title="Download selected"
+              aria-label="Download selected"
+              disabled={selectedEntries.length === 0}
+              onClick={() => void downloadEntries(id, selectedEntries)}
+            >
+              <Download size={16} />
+            </button>
+          </>
+        )}
         <span className="toolbar-fill" />
         <button
           className={`icon-btn${ex.showHidden ? " on" : ""}`}
@@ -433,9 +451,15 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
       </div>
 
       <div className="file-foot">
-        {rows.length} {rows.length === 1 ? "item" : "items"}
-        {selectedEntries.length > 0 && ` · ${selectedEntries.length} selected`}
-        {hiddenCount > 0 && !ex.showHidden && ` · ${hiddenCount} hidden`}
+        <span className="file-count">
+          {rows.length} {rows.length === 1 ? "item" : "items"}
+          {selectedEntries.length > 0 && ` · ${selectedEntries.length} selected`}
+          {hiddenCount > 0 && !ex.showHidden && ` · ${hiddenCount} hidden`}
+        </span>
+        <label className="follow-toggle" title="Show the folder the terminal is in, whenever it changes">
+          <input type="checkbox" checked={follow} onChange={(e) => setFollowTerminal(e.target.checked)} />
+          Follow terminal folder
+        </label>
       </div>
 
       <Transfers connId={id} />

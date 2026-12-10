@@ -177,7 +177,7 @@ export function Welcome() {
         )}
 
         <p className="hint">
-          <kbd>{newTab}</kbd> opens a new session. <kbd>Ctrl+Tab</kbd> switches between tabs.
+          <kbd>{newTab}</kbd> opens a new tab. <kbd>Ctrl+Tab</kbd> switches between tabs.
         </p>
       </div>
     </div>

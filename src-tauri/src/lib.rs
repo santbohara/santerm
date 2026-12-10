@@ -4,6 +4,7 @@ mod e2e_tests;
 mod error;
 mod keystore;
 mod local;
+mod localfs;
 mod model;
 mod sftp;
 mod ssh;

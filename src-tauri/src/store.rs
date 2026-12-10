@@ -490,7 +490,10 @@ impl Store {
         }
 
         let dek = vault::random_key().map_err(vault_err)?;
-        self.keys.set(&dek).map_err(|e| {
+        let stored = self.keys.set(&dek);
+        // Keep the "keychain available" answer current; it was only checked at startup.
+        *self.keychain_ok.lock().unwrap() = Some(stored.is_ok());
+        stored.map_err(|e| {
             AppError::msg(format!("Can't remove the password: the system keychain isn't available ({e})."))
         })?;
         let env = Envelope::create_keychain(&dek, &encode(&inner.data)?).map_err(vault_err);

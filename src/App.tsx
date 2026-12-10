@@ -4,7 +4,7 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Upload } from "lucide-react";
 import { api } from "./lib/api";
-import { closeTab, cycleTab, gotoTab, reconnectTab } from "./lib/connections";
+import { closeNewTab, closeTab, cycleTab, gotoTab, openNewTab, reconnectTab } from "./lib/connections";
 import { handleTransfer, uploadPaths } from "./lib/explorer";
 import { loadLocalShells } from "./lib/local";
 import { appShortcut, endedSessionAction } from "./lib/shortcuts";
@@ -26,6 +26,7 @@ import { Welcome } from "./components/Welcome";
 
 export function App() {
   const hasTabs = useStore((s) => s.tabs.length > 0);
+  const newTab = useStore((s) => s.newTab);
   const panel = useStore((s) => s.panel);
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const sidebarWidth = useStore((s) => s.sidebarWidth);
@@ -104,9 +105,9 @@ export function App() {
     subscribe(() =>
       getCurrentWebview().onDragDropEvent((event) => {
         const p = event.payload;
-        const { tabs, activeTabId } = useStore.getState();
+        const { tabs, activeTabId, newTab } = useStore.getState();
         const active = tabs.find((t) => t.id === activeTabId);
-        const ready = active?.status === "connected" && !active.target.shell;
+        const ready = newTab !== "active" && active?.status === "connected" && !active.target.shell;
         if (p.type === "enter" || p.type === "over") setDropping(Boolean(ready));
         else if (p.type === "leave") setDropping(false);
         else if (p.type === "drop") {
@@ -153,10 +154,12 @@ export function App() {
         case "goto-tab":
           return gotoTab(action.index);
         case "new-session":
-          return useStore.setState({ sessionEditor: {} });
+          return openNewTab();
         case "close-tab":
+          if (state.newTab === "active") return closeNewTab();
           return state.activeTabId ? closeTab(state.activeTabId) : undefined;
         case "search":
+          if (state.newTab === "active") return;
           return state.activeTabId ? useStore.setState({ searchOpenFor: state.activeTabId }) : undefined;
         case "toggle-sidebar":
           return useStore.setState({ sidebarOpen: !state.sidebarOpen, sidebarHiddenForSplit: false });
@@ -210,7 +213,15 @@ export function App() {
             <div className="resizer" role="separator" aria-orientation="vertical" onPointerDown={startResize} />
           </>
         )}
-        <main className="main">{hasTabs ? <TerminalStack /> : <Welcome />}</main>
+        <main className="main">
+          {hasTabs ? <TerminalStack /> : <Welcome />}
+          {/* Over the terminals, so they stay mounted and sized while it's up. */}
+          {hasTabs && newTab === "active" && (
+            <div className="new-tab-page">
+              <Welcome />
+            </div>
+          )}
+        </main>
       </div>
       <StatusBar />
 

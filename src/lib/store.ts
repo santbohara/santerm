@@ -108,12 +108,19 @@ interface State {
   sidebarHiddenForSplit: boolean;
   explorers: Record<string, ExplorerState>;
   transfers: TransferEvent[];
+  /**
+   * The "New tab" dashboard, shown as a tab next to the terminals: `active` is
+   * on screen, `background` waits in the tab bar. Terminals keep running under it.
+   */
+  newTab: "closed" | "active" | "background";
 
   /** `null` until the backend has answered. Everything saved is hidden unless it is open. */
   vault: VaultInfo | null;
   securityOpen: boolean;
   /** Lock after this many idle minutes (password mode only); 0 = never. */
   autoLockMinutes: number;
+  /** The file browser goes to the folder the terminal is in. */
+  followTerminal: boolean;
 
   panel: Panel;
   sidebarOpen: boolean;
@@ -180,10 +187,12 @@ export const useStore = create<State>(() => ({
   sidebarHiddenForSplit: false,
   explorers: {},
   transfers: [],
+  newTab: "closed",
 
   vault: null,
   securityOpen: false,
   autoLockMinutes: read("autoLock", 0, (v) => v === 0 || v === 5 || v === 15 || v === 30 || v === 60),
+  followTerminal: read("followTerminal", false, (v) => typeof v === "boolean"),
 
   // Always start on Sessions; the last panel is not restored.
   panel: "sessions",

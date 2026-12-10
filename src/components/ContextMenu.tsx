@@ -36,6 +36,17 @@ function Menu({ x, y, items, onClose }: OpenMenu & { onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
 
+  // The menu takes focus while open; give it back when it closes, unless something
+  // else (a dialog, a search box) has claimed it in the meantime.
+  useLayoutEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    return () => {
+      const now = document.activeElement;
+      const lost = !now || now === document.body || ref.current?.contains(now);
+      if (lost && previous?.isConnected) previous.focus();
+    };
+  }, []);
+
   // Keep the menu inside the window.
   useLayoutEffect(() => {
     const el = ref.current;
