@@ -65,7 +65,6 @@ jobs:
       - run: npm ci
 
       - uses: tauri-apps/tauri-action@84b9d35b5fc46c1e45415bdb6144030364f7ebc5 # v0
-        id: tauri
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # macOS signing and notarization are optional; without them the
@@ -78,35 +77,3 @@ jobs:
           releaseName: "SanTerm ${{ github.ref_type == 'tag' && github.ref_name || 'v__VERSION__' }}"
           releaseDraft: true
           args: ${{ matrix.args }}
-
-      # A portable build: unzip and run, no installer.
-      - name: Add a portable Windows zip
-        if: matrix.platform == 'windows-latest'
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_ID: ${{ steps.tauri.outputs.releaseId }}
-        run: |
-          $version = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
-          $zip = "SanTerm_${version}_x64_portable.zip"
-          New-Item -ItemType Directory -Path portable | Out-Null
-          Copy-Item src-tauri/target/release/santerm.exe portable/SanTerm.exe
-          foreach ($f in "LICENSE", "README.md") {
-            if (Test-Path $f) { Copy-Item $f portable/ }
-          }
-          Compress-Archive -Path portable/* -DestinationPath $zip
-          # A rerun (or a manual run after the tag's) uploads to the same draft: replace the old zip.
-          $api = "https://api.github.com/repos/${{ github.repository }}/releases"
-          $auth = @{ Authorization = "Bearer $env:GH_TOKEN" }
-          # @() and a loop: Invoke-RestMethod can hand back the whole JSON array as one object.
-          $assets = @(Invoke-RestMethod -Uri "$api/$env:RELEASE_ID/assets?per_page=100" -Headers $auth)
-          foreach ($asset in $assets) {
-            if ($asset.name -eq $zip) {
-              Write-Host "Replacing $zip (asset $($asset.id))"
-              Invoke-RestMethod -Method Delete -Uri "$api/assets/$($asset.id)" -Headers $auth
-            }
-          }
-          Invoke-RestMethod -Method Post `
-            -Uri "https://uploads.github.com/repos/${{ github.repository }}/releases/$env:RELEASE_ID/assets?name=$zip" `
-            -Headers @{ Authorization = "Bearer $env:GH_TOKEN"; "Content-Type" = "application/zip" } `
-            -InFile $zip
