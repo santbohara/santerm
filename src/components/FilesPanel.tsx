@@ -44,9 +44,9 @@ import {
   uploadHere,
   visibleEntries,
 } from "../lib/explorer";
-import { setFollowTerminal } from "../lib/follow";
-import { isWindows } from "../lib/platform";
+import { canFollow, setFollowTerminal } from "../lib/follow";
 import { breadcrumbs, dirname, formatDate, formatSize } from "../lib/format";
+import { onWindowsDrives, windowsPath } from "../lib/local";
 import { useStore, type ExplorerState, type SortKey, type Tab } from "../lib/store";
 import type { FileEntry, TransferEvent } from "../lib/types";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
@@ -87,19 +87,6 @@ export function FilesPanel() {
       </div>
     );
   }
-  if (tab.target.shell && isWindows) {
-    return (
-      <div className="panel">
-        <div className="panel-head">
-          <h2>Files</h2>
-        </div>
-        <div className="empty">
-          <Folder size={28} />
-          <p>Files for terminals on this computer aren't available on Windows yet.</p>
-        </div>
-      </div>
-    );
-  }
   if (tab.status !== "connected" || !ex) {
     const waiting = tab.status === "connecting";
     return (
@@ -134,6 +121,10 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
   const follow = useStore((s) => s.followTerminal);
   // A terminal on this computer: its files are already here, so nothing to upload or download.
   const local = Boolean(tab.target.shell);
+  const drives = onWindowsDrives(tab.target.shell);
+  // The list of drives: nothing in it can be made, renamed or deleted.
+  const driveList = drives && ex.cwd === "/";
+  const shownPath = (path: string) => (drives ? windowsPath(path) : path);
 
   // A connected pane whose folder was never loaded (the first load was missed): load it now.
   useEffect(() => {
@@ -216,10 +207,10 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
         goUp(id);
         break;
       case "Delete":
-        void deleteEntries(id, selectedEntries);
+        if (!driveList) void deleteEntries(id, selectedEntries);
         break;
       case "F2":
-        if (selectedEntries.length === 1) void renameEntry(id, selectedEntries[0]);
+        if (selectedEntries.length === 1 && !driveList) void renameEntry(id, selectedEntries[0]);
         break;
       case "a":
       case "A":
@@ -242,13 +233,17 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
     const items: MenuItem[] = [
       ...(one?.isDir ? [{ label: "Open", icon: <FolderOpen size={14} />, onClick: () => void loadDir(id, one.path) }] : []),
       ...(local ? [] : [{ label: "Download…", icon: <Download size={14} />, onClick: () => void downloadEntries(id, targets) }]),
-      { separator: true },
-      ...(one ? [{ label: "Rename…", icon: <Pencil size={14} />, hint: "F2", onClick: () => void renameEntry(id, one) }] : []),
-      { label: "Delete…", icon: <Trash2 size={14} />, danger: true, hint: "Del", onClick: () => void deleteEntries(id, targets) },
+      ...(driveList
+        ? []
+        : [
+            { separator: true },
+            ...(one ? [{ label: "Rename…", icon: <Pencil size={14} />, hint: "F2", onClick: () => void renameEntry(id, one) }] : []),
+            { label: "Delete…", icon: <Trash2 size={14} />, danger: true, hint: "Del", onClick: () => void deleteEntries(id, targets) },
+          ]),
       ...(one
         ? [
             { separator: true },
-            { label: "Copy path", icon: <Copy size={14} />, onClick: () => copyPath(one.path) },
+            { label: "Copy path", icon: <Copy size={14} />, onClick: () => copyPath(shownPath(one.path)) },
             {
               label: "Open terminal here",
               icon: <SquareTerminal size={14} />,
@@ -260,18 +255,22 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
     menu.open(e, items);
   }
 
-  const folderMenu = (): MenuItem[] => [
-    { label: "New folder…", icon: <FolderPlus size={14} />, onClick: () => void createFolder(id) },
-    ...(local
-      ? []
-      : [
-          { label: "Upload files…", icon: <Upload size={14} />, onClick: () => void uploadHere(id) },
-          { label: "Upload folder…", icon: <Upload size={14} />, onClick: () => void uploadHere(id, true) },
-        ]),
-    { separator: true },
-    { label: "Refresh", icon: <RefreshCw size={14} />, onClick: () => void refresh(id) },
-    { label: "Open terminal here", icon: <SquareTerminal size={14} />, onClick: () => openInTerminal(id, ex.cwd) },
-  ];
+  const folderMenu = (): MenuItem[] => {
+    const reload = { label: "Refresh", icon: <RefreshCw size={14} />, onClick: () => void refresh(id) };
+    if (driveList) return [reload];
+    return [
+      { label: "New folder…", icon: <FolderPlus size={14} />, onClick: () => void createFolder(id) },
+      ...(local
+        ? []
+        : [
+            { label: "Upload files…", icon: <Upload size={14} />, onClick: () => void uploadHere(id) },
+            { label: "Upload folder…", icon: <Upload size={14} />, onClick: () => void uploadHere(id, true) },
+          ]),
+      { separator: true },
+      reload,
+      { label: "Open terminal here", icon: <SquareTerminal size={14} />, onClick: () => openInTerminal(id, ex.cwd) },
+    ];
+  };
 
   const sortHead = (key: SortKey, label: string, cls: string) => (
     <button className={`col ${cls}${ex.sortKey === key ? " active" : ""}`} onClick={() => setSort(id, key)}>
@@ -298,7 +297,7 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
           <House size={16} />
         </button>
         <span className="toolbar-sep" />
-        <button className="icon-btn" title="New folder" aria-label="New folder" onClick={() => void createFolder(id)}>
+        <button className="icon-btn" title="New folder" aria-label="New folder" disabled={driveList} onClick={() => void createFolder(id)}>
           <FolderPlus size={16} />
         </button>
         {!local && (
@@ -368,7 +367,7 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
             title="Click the empty space to type a path"
             onClick={(e) => {
               if (e.target === e.currentTarget) {
-                setDraft(ex.cwd);
+                setDraft(shownPath(ex.cwd));
                 setEditingPath(true);
               }
             }}
@@ -384,7 +383,7 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
             <span
               className="crumb-fill"
               onClick={() => {
-                setDraft(ex.cwd);
+                setDraft(shownPath(ex.cwd));
                 setEditingPath(true);
               }}
             />
@@ -456,10 +455,12 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
           {selectedEntries.length > 0 && ` · ${selectedEntries.length} selected`}
           {hiddenCount > 0 && !ex.showHidden && ` · ${hiddenCount} hidden`}
         </span>
-        <label className="follow-toggle" title="Show the folder the terminal is in, whenever it changes">
-          <input type="checkbox" checked={follow} onChange={(e) => setFollowTerminal(e.target.checked)} />
-          Follow terminal folder
-        </label>
+        {canFollow(tab.target.shell) && (
+          <label className="follow-toggle" title="Show the folder the terminal is in, whenever it changes">
+            <input type="checkbox" checked={follow} onChange={(e) => setFollowTerminal(e.target.checked)} />
+            Follow terminal folder
+          </label>
+        )}
       </div>
 
       <Transfers connId={id} />

@@ -1,6 +1,7 @@
 // Terminals on this computer.
 
 import { api } from "./api";
+import { isWindows } from "./platform";
 import { useStore } from "./store";
 import type { ConnectTarget, LocalShell } from "./types";
 
@@ -21,6 +22,15 @@ export const localTarget = (shell: string, startDir?: string, profileId?: string
   username: "",
   auth: "password",
 });
+
+/** A Windows shell, whose files are on drive letters. WSL's are Linux paths. */
+export const onWindowsDrives = (shell?: string) => isWindows && Boolean(shell) && !shell!.startsWith("wsl:");
+
+/** The Files panel's `/C:/Users/me` as Windows writes it, `C:\Users\me`. */
+export function windowsPath(path: string): string {
+  const m = /^\/([A-Za-z]:)(\/.*)?$/.exec(path);
+  return m ? m[1] + (m[2] || "/").replace(/\//g, "\\") : path;
+}
 
 /** What to call a shell, even one that is no longer installed. */
 export function shellName(id: string, shells: LocalShell[] = useStore.getState().localShells): string {

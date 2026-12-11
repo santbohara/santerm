@@ -8,6 +8,7 @@ use russh_sftp::client::SftpSession;
 use tokio::sync::mpsc;
 
 use crate::error::{AppError, Result};
+use crate::localfs::Disk;
 use crate::ssh::SshLink;
 use crate::state::Shared;
 
@@ -28,7 +29,7 @@ pub enum ShellCmd {
 
 enum Kind {
     Ssh(Arc<SshLink>),
-    Local(Mutex<Box<dyn ChildKiller + Send + Sync>>),
+    Local { killer: Mutex<Box<dyn ChildKiller + Send + Sync>>, disk: Disk },
 }
 
 /// One live terminal.
@@ -43,13 +44,26 @@ impl Conn {
         Self { generation: uuid::Uuid::new_v4().to_string(), cmd, kind: Kind::Ssh(link) }
     }
 
-    pub fn local(cmd: mpsc::UnboundedSender<ShellCmd>, killer: Box<dyn ChildKiller + Send + Sync>) -> Self {
-        Self { generation: uuid::Uuid::new_v4().to_string(), cmd, kind: Kind::Local(Mutex::new(killer)) }
+    pub fn local(
+        cmd: mpsc::UnboundedSender<ShellCmd>,
+        killer: Box<dyn ChildKiller + Send + Sync>,
+        disk: Disk,
+    ) -> Self {
+        let kind = Kind::Local { killer: Mutex::new(killer), disk };
+        Self { generation: uuid::Uuid::new_v4().to_string(), cmd, kind }
+    }
+
+    /// Whose files a terminal on this computer sees.
+    pub fn disk(&self) -> Option<&Disk> {
+        match &self.kind {
+            Kind::Local { disk, .. } => Some(disk),
+            Kind::Ssh(_) => None,
+        }
     }
 
     pub fn send(&self, cmd: ShellCmd) {
         // Killed directly: the writer thread may be stuck on a program that isn't reading.
-        if let (ShellCmd::Close, Kind::Local(killer)) = (&cmd, &self.kind) {
+        if let (ShellCmd::Close, Kind::Local { killer, .. }) = (&cmd, &self.kind) {
             let _ = killer.lock().unwrap().kill();
         }
         let _ = self.cmd.send(cmd);
@@ -59,7 +73,7 @@ impl Conn {
     pub fn link(&self) -> Option<&Arc<SshLink>> {
         match &self.kind {
             Kind::Ssh(link) => Some(link),
-            Kind::Local(_) => None,
+            Kind::Local { .. } => None,
         }
     }
 

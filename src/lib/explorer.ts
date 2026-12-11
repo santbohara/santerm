@@ -5,6 +5,7 @@ import { writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { api } from "./api";
 import { confirmAction, promptText, toast } from "./dialogs";
 import { dirname, errorText, joinPath } from "./format";
+import { onWindowsDrives, windowsPath } from "./local";
 import { getTab, patchExplorer, useStore, type SortKey } from "./store";
 import type { FileEntry, TransferEvent } from "./types";
 
@@ -68,7 +69,7 @@ export function setSort(tabId: string, key: SortKey) {
 export function visibleEntries(entries: FileEntry[], showHidden: boolean, key: SortKey, dir: "asc" | "desc") {
   const sign = dir === "asc" ? 1 : -1;
   return entries
-    .filter((e) => showHidden || !e.name.startsWith("."))
+    .filter((e) => showHidden || !(e.hidden || e.name.startsWith(".")))
     .sort((a, b) => {
       if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
       let order = 0;
@@ -167,9 +168,31 @@ export function openInTerminal(tabId: string, path: string) {
     toast("error", "That folder's name contains control characters, so it can't be opened in the terminal.");
     return;
   }
-  const quoted = `'${path.replace(/'/g, "'\\''")}'`;
-  // Ctrl+U first clears anything half-typed so the cd isn't glued onto it.
-  void api.terminal.write(tabId, `\x15cd -- ${quoted}\n`).catch(() => {});
+  const cd = cdCommand(getTab(tabId)?.target.shell, path);
+  if (!cd) return toast("error", "Command Prompt can't open a folder with “%” in its name.");
+  const send = (data: string) => api.terminal.write(tabId, data);
+  // Escape has to arrive on its own, or Windows reads it as Alt plus the next key.
+  const typed =
+    cd.clear === "\x1b"
+      ? send(cd.clear)
+          .then(() => new Promise((done) => setTimeout(done, 100)))
+          .then(() => send(cd.line))
+      : send(cd.clear + cd.line);
+  void typed.catch(() => {});
+}
+
+/** What to type to go to `path`: first `clear` anything half-typed, then `line`. */
+function cdCommand(shell: string | undefined, path: string): { clear: string; line: string } | null {
+  const posix = (p: string) => `cd -- '${p.replace(/'/g, "'\\''")}'`;
+  if (!onWindowsDrives(shell)) return { clear: "\x15", line: `${posix(path)}\n` };
+
+  const native = windowsPath(path);
+  if (shell === "git-bash") return { clear: "\x15", line: `${posix(native.replace(/\\/g, "/"))}\r` };
+  // cmd expands %NAME% even inside quotes.
+  if (shell === "cmd") return native.includes("%") ? null : { clear: "\x1b", line: `cd /d "${native}"\r` };
+  // PowerShell also ends a quoted string at a curly quote.
+  const quoted = native.replace(/['\u2018-\u201b]/g, "$&$&");
+  return { clear: "\x1b", line: `Set-Location -LiteralPath '${quoted}'\r` };
 }
 
 export function copyPath(path: string) {

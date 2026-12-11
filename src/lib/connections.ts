@@ -6,7 +6,6 @@ import { loadDir } from "./explorer";
 import { followAfterConnect } from "./follow";
 import { errorText, uid } from "./format";
 import { localTarget } from "./local";
-import { isWindows } from "./platform";
 import { fitSidebar, panesOf, setFocused, stopBroadcasts, units } from "./split";
 import { getTab, newExplorer, patchTab, useStore, type Tab } from "./store";
 import {
@@ -54,7 +53,7 @@ export function openConnection(target: ConnectTarget, title: string, color?: str
     newTab: s.newTab === "active" ? "closed" : s.newTab,
     explorers: { ...s.explorers, ...explorersFor(panes) },
     splits: count > 1 ? { ...s.splits, [group]: { focused: group, broadcast: false } } : s.splits,
-    // There are no files to show for this computer.
+    // A shell on this computer starts with the sessions list; Files is a click away.
     panel: target.shell ? "sessions" : s.panel,
   }));
   fitSidebar();
@@ -274,7 +273,7 @@ async function openLocal(id: string, generation: number, target: ConnectTarget) 
     return;
   }
   if (!getTab(id)) void api.terminal.close(id);
-  else if (started(id, generation) && !isWindows) {
+  else if (started(id, generation)) {
     void loadDir(id);
     followAfterConnect(id);
   }
@@ -336,10 +335,9 @@ export function reconnectGroup(group: string) {
   else void connectGroup(ids);
 }
 
-/** Ended and local tabs have no files, so the sidebar shows the sessions instead. */
+/** Ended tabs have no files, so the sidebar shows the sessions instead. */
 function hasNoFiles(tab: Tab | undefined): boolean {
-  // Local terminals have files too, except on Windows (the browser works in POSIX paths).
-  return Boolean(tab && ((tab.target.shell && isWindows) || hasEnded(tab)));
+  return Boolean(tab && hasEnded(tab));
 }
 
 /** Makes a pane the current one. `focus: false` leaves the keyboard where the click put it. */

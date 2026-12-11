@@ -117,6 +117,8 @@ export interface FileEntry {
   kind: EntryKind;
   /** True for dirs and for symlinks that point to dirs. */
   isDir: boolean;
+  /** Marked hidden by Windows (dot files are hidden by their name). */
+  hidden?: boolean;
   size: number;
   /** Unix seconds. */
   modified?: number;

@@ -26,16 +26,16 @@ pub fn basename(path: &str) -> &str {
 }
 
 pub async fn home(conn: &Conn) -> Result<String> {
-    if conn.link().is_none() {
-        return localfs::home().await;
+    if let Some(disk) = conn.disk() {
+        return localfs::home(disk.clone()).await;
     }
     let sftp = conn.sftp().await?;
     Ok(sftp.canonicalize(".").await?.to_string())
 }
 
 pub async fn list(conn: &Conn, path: &str) -> Result<DirListing> {
-    if conn.link().is_none() {
-        return localfs::list(path.to_string()).await;
+    if let Some(disk) = conn.disk() {
+        return localfs::list(disk.clone(), path.to_string()).await;
     }
     let sftp = conn.sftp().await?;
     let dir = sftp.canonicalize(path).await?.to_string();
@@ -58,6 +58,7 @@ pub async fn list(conn: &Conn, path: &str) -> Result<DirListing> {
             name,
             kind,
             is_dir: kind == EntryKind::Dir,
+            hidden: false,
             size: meta.size.unwrap_or(0),
             modified: meta.mtime,
             mode: meta.permissions.map(|m| m & 0o7777),
@@ -91,16 +92,16 @@ pub async fn list(conn: &Conn, path: &str) -> Result<DirListing> {
 }
 
 pub async fn mkdir(conn: &Conn, path: &str) -> Result<()> {
-    if conn.link().is_none() {
-        return localfs::mkdir(path.to_string()).await;
+    if let Some(disk) = conn.disk() {
+        return localfs::mkdir(disk.clone(), path.to_string()).await;
     }
     conn.sftp().await?.create_dir(path.to_string()).await?;
     Ok(())
 }
 
 pub async fn rename(conn: &Conn, from: &str, to: &str) -> Result<()> {
-    if conn.link().is_none() {
-        return localfs::rename(from.to_string(), to.to_string()).await;
+    if let Some(disk) = conn.disk() {
+        return localfs::rename(disk.clone(), from.to_string(), to.to_string()).await;
     }
     conn.sftp().await?.rename(from.to_string(), to.to_string()).await?;
     Ok(())
@@ -108,8 +109,8 @@ pub async fn rename(conn: &Conn, from: &str, to: &str) -> Result<()> {
 
 /// Deletes a file, a symlink, or a folder tree. Symlinks are removed, not followed.
 pub async fn remove(conn: &Conn, path: &str) -> Result<()> {
-    if conn.link().is_none() {
-        return localfs::remove(path.to_string()).await;
+    if let Some(disk) = conn.disk() {
+        return localfs::remove(disk.clone(), path.to_string()).await;
     }
     let sftp = conn.sftp().await?;
     remove_tree(&sftp, path.to_string(), 0).await
