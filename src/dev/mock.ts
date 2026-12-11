@@ -66,6 +66,7 @@ const localShells = (os: string | null): LocalShells =>
           { id: "pwsh", name: "PowerShell", wsl: false },
           { id: "powershell", name: "Windows PowerShell", wsl: false },
           { id: "cmd", name: "Command Prompt", wsl: false },
+          { id: "git-bash", name: "Git Bash", wsl: false },
           { id: "wsl:Ubuntu", name: "Ubuntu", wsl: true },
         ],
       }

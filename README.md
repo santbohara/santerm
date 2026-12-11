@@ -12,7 +12,7 @@ An SSH terminal with a built-in file explorer. Open a server, run commands and m
 
 - **Tabs.** One tab per connection. Sign in with a password, a private key (with passphrase) or your SSH agent.
 - **Split view.** Right-click a session or tab and split it into 2, 4, 6 or 8 panes. Every pane opens in the session's start folder over a single sign-in, and **Type in all panes** sends what you type to each of them. A session can remember its layout.
-- **Local terminals.** Open a shell on your own computer in a tab: bash, zsh or fish on Linux and macOS; PowerShell, Command Prompt, Git Bash and your WSL distributions on Windows. Save one as a session with its own start folder.
+- **Local terminals.** Open a shell on your own computer in a tab: bash, zsh or fish on Linux and macOS; PowerShell, Command Prompt, Git Bash and your WSL distributions on Windows. Save one as a session with its own start folder. The file explorer shows this computer's files beside them (a WSL tab shows the Linux files).
 - **File explorer.** Browse the server beside the terminal. Upload, download, rename, delete and create folders. Drag files onto the window to upload. Folders transfer with progress and can be cancelled.
 - **Saved sessions.** Keep your servers in named groups with colours, or type `user@host:port` to connect right away.
 - **Recent connections.** Servers you connect to without saving are remembered, so you can reconnect with a double-click. SanTerm stores only the address and sign-in method for these, never a password.

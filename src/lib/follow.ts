@@ -4,9 +4,11 @@
 // shells set up for VTE or iTerm2). For bash and zsh that don't, SanTerm adds a
 // small prompt hook to that shell session the first time it's needed.
 
+import type { Terminal } from "@xterm/xterm";
 import { api } from "./api";
 import { isWindows } from "./platform";
 import { loadDir } from "./explorer";
+import { onWindowsDrives } from "./local";
 import { getTab, persist, useStore } from "./store";
 import { getTerminal, onTerminalCwd, quietFor } from "./terminals";
 
@@ -46,13 +48,23 @@ export function followAfterConnect(id: string) {
   if (useStore.getState().followTerminal) ensureHook(id);
 }
 
+/** PowerShell and Command Prompt don't say which folder they're in. */
+export const canFollow = (shell?: string) => !onWindowsDrives(shell) || shell === "git-bash";
+
+/** On this computer the shell is known: only bash, zsh and sh-like shells take the hook. */
+function takesHook(shell: string): boolean {
+  if (isWindows) return shell === "git-bash" || shell.startsWith("wsl:");
+  return /\/(ba|z|k|da)?sh$/.test(shell);
+}
+
 /** Once the shell is idle at its prompt, makes it report its folder, unless it already does. */
 function ensureHook(id: string) {
   const tab = getTab(id);
   if (!tab || tab.status !== "connected") return;
-  // On this computer the shell is known: only bash, zsh and sh-like shells take the hook.
   const local = tab.target.shell;
-  if (local && (isWindows || !/\/(ba|z|k|da)?sh$/.test(local))) return;
+  if (local && !takesHook(local)) return;
+  // Git Bash's $PWD is its own `/c/Users`; `pwd -W` gives the Windows folder.
+  const folder = local === "git-bash" ? '"/$(pwd -W)"' : '"$PWD"';
   const generation = tab.generation;
   if (knownFolder(id) || hooked.get(id) === generation) return;
   hooked.set(id, generation);
@@ -69,24 +81,37 @@ function ensureHook(id: string) {
     const term = getTerminal(id);
     // A full-screen program (an editor, a pager) has the keyboard: leave it alone.
     if (!term || term.buffer.active.type !== "normal") return;
-    void api.terminal.write(id, hookCommand(term.buffer.active.cursorX, term.cols)).catch(() => {});
+    void api.terminal.write(id, hookCommand(term.buffer.active.cursorX, term.cols, folder, local === "git-bash" ? headerRows(term) : 0)).catch(() => {});
   };
   setTimeout(check, 250);
 }
 
 /**
+ * Git Bash's prompt has a `user@host MINGW64 ~` line and a blank one above its
+ * `$`. The shell prints them again after the hook, so they're erased with it.
+ */
+function headerRows(term: Terminal): number {
+  const buffer = term.buffer.active;
+  const row = buffer.baseY + buffer.cursorY;
+  const text = (y: number) => buffer.getLine(y)?.translateToString(true) ?? "";
+  if (!/@\S+ (MINGW|MSYS|UCRT|CLANG)/.test(text(row - 1))) return 0;
+  return row >= 2 && text(row - 2) === "" ? 2 : 1;
+}
+
+/**
  * One line for bash, zsh and POSIX sh. It starts with a space to stay out of
  * history, and its last step erases the prompt line it was typed on, so the
- * screen looks as it did. `x` is where the cursor is on the prompt line.
+ * screen looks as it did. `x` is where the cursor is on the prompt line, and
+ * `above` how many more rows of the prompt to erase.
  */
-function hookCommand(x: number, cols: number): string {
+function hookCommand(x: number, cols: number, folder: string, above: number): string {
   const body = (up: number) =>
-    " __santerm_cwd(){ printf '\\033]7;file://%s\\007' \"$PWD\";};" +
+    ` __santerm_cwd(){ printf '\\033]7;file://%s\\007' ${folder};};` +
     'if [ -n "$ZSH_VERSION" ];then eval \'precmd_functions+=(__santerm_cwd)\';' +
     'else PROMPT_COMMAND="__santerm_cwd;${PROMPT_COMMAND}";fi;' +
     `printf '\\033[${up}A\\r\\033[J'`;
   // The echo takes as many rows as it wraps onto; the count's own digits change the length.
   let up = 1;
-  for (let i = 0; i < 3; i++) up = Math.max(1, Math.ceil((x + body(up).length) / Math.max(1, cols)));
+  for (let i = 0; i < 3; i++) up = above + Math.max(1, Math.ceil((x + body(up).length) / Math.max(1, cols)));
   return body(up) + "\r";
 }

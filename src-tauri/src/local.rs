@@ -14,6 +14,7 @@ use serde::Serialize;
 use tokio::sync::mpsc;
 
 use crate::error::{AppError, Result};
+use crate::localfs::Disk;
 use crate::ssh::check_start_dir;
 use crate::state::Shared;
 use crate::terminal::{self, Conn, OnClosed, Output, ShellCmd, FLUSH_BYTES, FLUSH_INTERVAL};
@@ -119,7 +120,7 @@ fn unix_found(path: &Path, name: &str) -> Found {
 #[cfg(windows)]
 fn detect() -> Vec<Found> {
     let var = |name: &str| std::env::var_os(name).map(PathBuf::from);
-    let system = var("SystemRoot").unwrap_or_else(|| r"C:\Windows".into()).join("System32");
+    let system = system32();
     let programs = var("ProgramFiles");
 
     let mut found = Vec::new();
@@ -164,23 +165,46 @@ fn detect() -> Vec<Found> {
 }
 
 #[cfg(windows)]
+fn system32() -> PathBuf {
+    let root = std::env::var_os("SystemRoot").map(PathBuf::from);
+    root.unwrap_or_else(|| r"C:\Windows".into()).join("System32")
+}
+
+#[cfg(windows)]
 fn wsl_distros(wsl: &Path) -> Vec<String> {
+    let output = run_wsl(wsl, &["-l", "-q"], Duration::from_secs(5));
+    output.map(|bytes| parse_distros(&bytes)).unwrap_or_default()
+}
+
+/// The user's home folder inside a distribution, for the Files panel.
+#[cfg(windows)]
+pub fn wsl_home(distro: &str) -> Option<String> {
+    let args = ["-d", distro, "-e", "printenv", "HOME"];
+    let output = run_wsl(&system32().join("wsl.exe"), &args, Duration::from_secs(15))?;
+    Some(String::from_utf8_lossy(&output).trim().to_string())
+}
+
+#[cfg(not(windows))]
+pub fn wsl_home(_distro: &str) -> Option<String> {
+    None
+}
+
+/// Runs `wsl.exe` without a console window and returns what it printed.
+#[cfg(windows)]
+fn run_wsl(wsl: &Path, args: &[&str], patience: Duration) -> Option<Vec<u8>> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
     // wsl.exe can stall while its service starts, so don't wait for ever.
     let (tx, rx) = std_mpsc::channel();
-    let wsl = wsl.to_path_buf();
+    let mut command = std::process::Command::new(wsl);
+    command.args(args).creation_flags(CREATE_NO_WINDOW);
     std::thread::spawn(move || {
-        let output = std::process::Command::new(wsl)
-            .args(["-l", "-q"])
-            .creation_flags(CREATE_NO_WINDOW)
-            .output();
-        let _ = tx.send(output);
+        let _ = tx.send(command.output());
     });
-    match rx.recv_timeout(Duration::from_secs(5)) {
-        Ok(Ok(out)) if out.status.success() => parse_distros(&out.stdout),
-        _ => Vec::new(),
+    match rx.recv_timeout(patience) {
+        Ok(Ok(out)) if out.status.success() => Some(out.stdout),
+        _ => None,
     }
 }
 
@@ -244,7 +268,8 @@ pub fn open(state: &Shared, home: Option<PathBuf>, req: LocalRequest, output: Ou
     let mut writer = master.take_writer().map_err(|e| failed(&e))?;
 
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
-    let conn = Arc::new(Conn::local(cmd_tx.clone(), child.clone_killer()));
+    let disk = if found.shell.wsl { Disk::Wsl(found.shell.name.clone()) } else { Disk::Host };
+    let conn = Arc::new(Conn::local(cmd_tx.clone(), child.clone_killer(), disk));
     terminal::register(state, &req.conn_id, conn.clone());
 
     // Input and resizing. Dropping the terminal at the end also ends the reader.

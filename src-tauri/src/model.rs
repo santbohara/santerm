@@ -213,6 +213,9 @@ pub struct FileEntry {
     pub path: String,
     pub kind: EntryKind,
     pub is_dir: bool,
+    /// Marked hidden by Windows. Elsewhere a leading dot says so.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     pub size: u64,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub modified: Option<u32>,
