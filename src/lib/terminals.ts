@@ -10,7 +10,7 @@ import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
 import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "./api";
 import { confirmAction } from "./dialogs";
-import { isMac } from "./platform";
+import { isMac, isWindows } from "./platform";
 import { isTerminalReply } from "./replies";
 import { appShortcut } from "./shortcuts";
 import { broadcastTargets } from "./split";
@@ -31,14 +31,19 @@ const entries = new Map<string, Entry>();
 /** Set while a paste is being handed to each pane, so it isn't copied twice. */
 let pasting = false;
 
-const FONT_FAMILY =
-  '"JetBrains Mono", "Cascadia Mono", "SF Mono", Menlo, Consolas, "DejaVu Sans Mono", monospace';
+// Each system's own terminal font, so text looks as it does in Command Prompt,
+// in Terminal on a Mac, or in a Linux terminal.
+const FONT_FAMILY = isWindows
+  ? '"Cascadia Mono", Consolas, monospace' // Windows 10 may only have Consolas
+  : isMac
+    ? "ui-monospace, Menlo, monospace"
+    : "monospace";
 
 // Font size (shared by every terminal)
 
 const MIN_FONT = 9;
 const MAX_FONT = 28;
-const DEFAULT_FONT = 13;
+const DEFAULT_FONT = isWindows ? 16 : 13; // Command Prompt's is 12 pt, or 16px
 let fontSize = readNumber("santerm.fontSize", DEFAULT_FONT);
 const fontListeners = new Set<() => void>();
 
@@ -117,7 +122,6 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
   const term = new Terminal({
     fontFamily: FONT_FAMILY,
     fontSize,
-    lineHeight: 1.2,
     cursorBlink: true,
     cursorStyle: "bar",
     cursorWidth: 2,
