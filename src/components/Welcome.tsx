@@ -19,17 +19,26 @@ export function Welcome() {
   const recents = useVisibleRecents();
   const shells = useStore((s) => s.localShells);
   const [input, setInput] = useState("");
+  const [port, setPort] = useState("22");
   const [auth, setAuth] = useState<AuthMethod>("password");
   const [error, setError] = useState<string | null>(null);
+
+  // A port typed in the address wins, and shows in the port box so the two can't disagree.
+  const addressPort = /:(\d{1,5})\s*$/.exec(input)?.[1];
+  const shownPort = addressPort ?? port;
 
   function submit(e: FormEvent) {
     e.preventDefault();
     const parsed = parseTarget(input);
     if (!parsed) return setError("Enter the server as user@host or user@host:port.");
     if (!parsed.username) return setError("Add a username before the host, like admin@" + parsed.host + ".");
+    const portNumber = Number(shownPort || 22);
+    if (!Number.isInteger(portNumber) || portNumber < 1 || portNumber > 65535) {
+      return setError("Port must be a number between 1 and 65535.");
+    }
     setError(null);
     openConnection(
-      { host: parsed.host, port: parsed.port, username: parsed.username, auth },
+      { host: parsed.host, port: portNumber, username: parsed.username, auth },
       `${parsed.username}@${parsed.host}`,
     );
   }
@@ -60,6 +69,20 @@ export function Welcome() {
                 setError(null);
               }}
             />
+            <label className="prompt-port">
+              <span>Port</span>
+              <input
+                inputMode="numeric"
+                maxLength={5}
+                placeholder="22"
+                value={shownPort}
+                onChange={(e) => {
+                  setPort(e.target.value);
+                  if (addressPort !== undefined) setInput(input.replace(/:\d{1,5}\s*$/, ""));
+                  setError(null);
+                }}
+              />
+            </label>
             <button className="btn primary" type="submit">
               Connect
             </button>

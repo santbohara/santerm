@@ -1373,6 +1373,20 @@ kbd {
   background: transparent;
   font-size: 15px;
 }
+.prompt-port {
+  display: flex;
+  align-items: center;
+  align-self: stretch;
+  gap: 8px;
+  margin: 10px 0;
+  padding-left: 12px;
+  border-left: 1px solid var(--border-strong);
+  color: var(--muted);
+}
+.prompt .prompt-port input {
+  flex: none;
+  width: 6ch;
+}
 .prompt .btn {
   height: 36px;
   font-family: var(--font-ui);
