@@ -225,6 +225,26 @@ fn parse_distros(bytes: &[u8]) -> Vec<String> {
         .collect()
 }
 
+/// The folder a running process is in.
+#[cfg(target_os = "linux")]
+pub fn folder_of(pid: u32) -> Option<String> {
+    std::fs::read_link(format!("/proc/{pid}/cwd")).ok()?.into_os_string().into_string().ok()
+}
+
+#[cfg(target_os = "macos")]
+pub fn folder_of(pid: u32) -> Option<String> {
+    let pid = pid.to_string();
+    let found = std::process::Command::new("/usr/sbin/lsof").args(["-a", "-p", &pid, "-d", "cwd", "-Fn"]).output().ok()?;
+    let text = String::from_utf8(found.stdout).ok()?;
+    text.lines().find_map(|line| line.strip_prefix('n')).map(String::from)
+}
+
+/// Windows has no simple way to ask. Git Bash reports its folder itself.
+#[cfg(windows)]
+pub fn folder_of(_pid: u32) -> Option<String> {
+    None
+}
+
 /// Starts a shell and wires it up as the terminal `req.conn_id`.
 pub fn open(state: &Shared, home: Option<PathBuf>, req: LocalRequest, output: Output, closed: OnClosed) -> Result<()> {
     state.store.ensure_usable()?;
@@ -269,7 +289,7 @@ pub fn open(state: &Shared, home: Option<PathBuf>, req: LocalRequest, output: Ou
 
     let (cmd_tx, mut cmd_rx) = mpsc::unbounded_channel();
     let disk = if found.shell.wsl { Disk::Wsl(found.shell.name.clone()) } else { Disk::Host };
-    let conn = Arc::new(Conn::local(cmd_tx.clone(), child.clone_killer(), disk));
+    let conn = Arc::new(Conn::local(cmd_tx.clone(), child.clone_killer(), disk, child.process_id()));
     terminal::register(state, &req.conn_id, conn.clone());
 
     // Input and resizing. Dropping the terminal at the end also ends the reader.
@@ -404,6 +424,13 @@ fn remove_bundle_env(command: &mut CommandBuilder) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn finds_the_folder_a_process_is_in() {
+        let here = std::env::current_dir().unwrap().canonicalize().unwrap();
+        assert_eq!(folder_of(std::process::id()).as_deref(), here.to_str());
+    }
 
     #[test]
     fn reads_the_wsl_list_in_either_encoding() {

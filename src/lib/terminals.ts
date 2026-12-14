@@ -128,6 +128,8 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
     scrollback: 10_000,
     allowProposedApi: true,
     macOptionIsMeta: isMac,
+    // Right-click pastes. Selecting the word under it would copy over the clipboard first.
+    rightClickSelectsWord: false,
     theme: terminalTheme(theme),
     ...(conptyBuild ? { windowsPty: { backend: "conpty" as const, buildNumber: conptyBuild } } : {}),
   });
@@ -146,6 +148,20 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
   const entry: Entry = { term, fit, search, host, opened: false, lastOutput: Date.now() };
   entries.set(id, entry);
 
+  // Selecting text with the mouse copies it.
+  host.addEventListener(
+    "mousedown",
+    (e) => {
+      if (e.button !== 0 || (e.target as Element).closest(".scrollbar")) return;
+      // On window, so it runs after xterm has finished the selection.
+      const copy = () => {
+        // A stray drag over blank cells mustn't wipe what was copied before.
+        if (term.getSelection().trim()) void copySelection(id);
+      };
+      window.addEventListener("mouseup", copy, { once: true });
+    },
+    true,
+  );
   term.onData((data) => {
     void api.terminal.write(id, data).catch(() => {});
     if (pasting || isTerminalReply(data)) return;
@@ -181,7 +197,7 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
   term.attachCustomKeyEventHandler((e) => {
     if (e.type !== "keydown") return true;
     // App shortcuts are handled once, at the window level.
-    if (appShortcut(e)) return false;
+    if (appShortcut(e, term.buffer.active.type === "alternate")) return false;
 
     const key = e.key.toLowerCase();
     const copyCombo = isMac
@@ -205,6 +221,17 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number): 
   });
 
   return term;
+}
+
+/** True while a program such as vim or tmux has taken over the whole screen. */
+export function runsFullScreen(id: string | null): boolean {
+  return entries.get(id ?? "")?.term.buffer.active.type === "alternate";
+}
+
+/** True while the program running in the terminal handles mouse clicks itself. */
+export function programWantsMouse(id: string): boolean {
+  const mode = entries.get(id)?.term.modes.mouseTrackingMode;
+  return mode !== undefined && mode !== "none";
 }
 
 export function getTerminal(id: string): Terminal | undefined {

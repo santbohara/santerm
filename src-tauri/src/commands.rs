@@ -239,6 +239,12 @@ pub fn terminal_resize(state: State<'_, Shared>, conn_id: String, cols: u32, row
     Ok(())
 }
 
+/// Where a terminal's shell is, for opening another one in the same place.
+#[tauri::command]
+pub async fn terminal_folder(state: State<'_, Shared>, conn_id: String) -> Result<Option<String>> {
+    Ok(state.conn(&conn_id)?.folder().await)
+}
+
 #[tauri::command]
 pub fn terminal_close(state: State<'_, Shared>, conn_id: String) {
     if let Ok(conn) = state.conn(&conn_id) {

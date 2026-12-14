@@ -3,7 +3,7 @@
 import { api } from "./api";
 import { askSecret } from "./dialogs";
 import { loadDir } from "./explorer";
-import { followAfterConnect } from "./follow";
+import { currentFolder, followAfterConnect } from "./follow";
 import { errorText, uid } from "./format";
 import { localTarget } from "./local";
 import { fitSidebar, panesOf, setFocused, stopBroadcasts, units } from "./split";
@@ -39,12 +39,22 @@ function newPane(group: string, target: ConnectTarget, title: string, color?: st
 
 const explorersFor = (panes: Tab[]) => Object.fromEntries(panes.map((p) => [p.id, newExplorer()]));
 
-/** Opens a new tab, split into `count` panes if more than one, and starts connecting. */
-export function openConnection(target: ConnectTarget, title: string, color?: string, count = 1): string {
+/**
+ * Opens a new tab, split into `count` panes if more than one, and starts
+ * connecting. `folders` says where each pane starts, if not the target's folder.
+ */
+export function openConnection(
+  target: ConnectTarget,
+  title: string,
+  color?: string,
+  count = 1,
+  folders: (string | undefined)[] = [],
+): string {
   const group = uid();
-  const panes = Array.from({ length: count }, (_, i) =>
-    newPane(group, target, title, color, i === 0 ? group : uid()),
-  );
+  const panes = Array.from({ length: count }, (_, i) => ({
+    ...newPane(group, target, title, color, i === 0 ? group : uid()),
+    openIn: folders[i],
+  }));
   stopBroadcasts();
   useStore.setState((s) => ({
     tabs: [...s.tabs, ...panes],
@@ -60,6 +70,18 @@ export function openConnection(target: ConnectTarget, title: string, color?: str
   void connectGroup(panes.map((p) => p.id));
   return group;
 }
+
+/** Another tab like this one, each pane in the folder its original is in now. */
+export async function duplicateTab(group: string) {
+  const panes = panesOf(useStore.getState().tabs, group);
+  if (panes.length === 0) return;
+  const { target, title, color } = panes[0];
+  const folders = await Promise.all(panes.map((p) => currentFolder(p.id)));
+  openConnection(target, title, color, panes.length, folders);
+}
+
+/** The target to connect a pane with. `tab.target` itself stays as it was, for saving. */
+const startingAt = (tab: Tab): ConnectTarget => ({ ...tab.target, startDir: tab.openIn ?? tab.target.startDir });
 
 export function openSession(session: SessionView, count = session.split ?? 1) {
   openConnection(targetFromSession(session), session.name, session.color, count);
@@ -175,7 +197,7 @@ async function shareConnection(id: string, sourceId: string): Promise<boolean> {
   const { cols, rows } = terminalSize(id);
   try {
     await api.ssh.openShell(
-      { sourceId, connId: id, startDir: tab.target.startDir, cols, rows },
+      { sourceId, connId: id, startDir: startingAt(tab).startDir, cols, rows },
       (bytes) => getTerminal(id)?.write(bytes),
       (reason) => handleClosed(id, generation, reason),
     );
@@ -197,7 +219,7 @@ async function connectTab(id: string, known?: SessionSecrets): Promise<SignedIn 
   const generation = tab.generation + 1;
   patchTab(id, { status: "connecting", message: undefined, generation });
   if (tab.target.shell) {
-    await openLocal(id, generation, tab.target);
+    await openLocal(id, generation, startingAt(tab));
     return null;
   }
 
@@ -209,7 +231,7 @@ async function connectTab(id: string, known?: SessionSecrets): Promise<SignedIn 
     let result: ConnectResult;
     try {
       result = await api.ssh.connect(
-        { connId: id, target: tab.target, secrets, remember, cols, rows },
+        { connId: id, target: startingAt(tab), secrets, remember, cols, rows },
         (bytes) => getTerminal(id)?.write(bytes),
         (reason) => handleClosed(id, generation, reason),
       );

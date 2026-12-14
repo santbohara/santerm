@@ -63,6 +63,29 @@ impl SshLink {
         }
     }
 
+    /// The folder the shell on this connection is in, read from `/proc` on the
+    /// server over a channel of its own, so nothing is typed into the shell.
+    /// None if the server can't say, or if it has shells in different folders.
+    pub async fn shell_folder(&self) -> Option<String> {
+        let ask = async {
+            let mut channel = self.handle.channel_open_session().await.ok()?;
+            channel.exec(true, FOLDER_PROBE).await.ok()?;
+            let mut reply = Vec::new();
+            while let Some(msg) = channel.wait().await {
+                match msg {
+                    ChannelMsg::Data { data } if reply.len() < 64 * 1024 => reply.extend_from_slice(&data),
+                    ChannelMsg::Failure => return None,
+                    ChannelMsg::Eof | ChannelMsg::Close => break,
+                    _ => {}
+                }
+            }
+            let _ = channel.close().await;
+            Some(reply)
+        };
+        let reply = tokio::time::timeout(Duration::from_secs(5), ask).await.ok()??;
+        folder_in(&String::from_utf8_lossy(&reply))
+    }
+
     pub async fn sftp(&self) -> Result<Arc<SftpSession>> {
         let mut slot = self.sftp.lock().await;
         if let Some(s) = slot.as_ref() {
@@ -87,6 +110,19 @@ impl SshLink {
         *slot = Some(session.clone());
         Ok(session)
     }
+}
+
+/// Finds the `sshd` this command runs under, then prints the folder of each
+/// program it has on a terminal: the one in front, else the shell itself.
+/// One line without single quotes inside, so any login shell passes it on.
+const FOLDER_PROBE: &str = r#"sh -c 'p=$$; while [ "$p" -gt 1 ]; do read -r c < /proc/$p/comm || exit; case $c in sshd*|dropbear) break;; esac; p=$(sed -n "s/^PPid:[^0-9]*//p" /proc/$p/status); done; [ "$p" -gt 1 ] || exit; for d in /proc/[0-9]*; do read -r s < $d/stat || continue; set -- ${s##*\) }; [ "$2" = "$p" ] && [ "$5" != 0 ] || continue; f=$(readlink /proc/$6/cwd) || f=$(readlink $d/cwd) || continue; echo "santerm-folder:$f"; done' 2>/dev/null"#;
+
+/// The one folder the probe's reply names.
+fn folder_in(reply: &str) -> Option<String> {
+    let mut folders = reply.lines().filter_map(|line| line.strip_prefix("santerm-folder:"));
+    let first = folders.next()?;
+    let usable = first.starts_with('/') && check_start_dir(first).is_ok();
+    (usable && folders.all(|other| other == first)).then(|| first.to_string())
 }
 
 // Host key verification
@@ -729,4 +765,19 @@ pub fn has_control_chars(text: &str) -> bool {
 /// Quotes a string for POSIX shells.
 fn shell_quote(s: &str) -> String {
     format!("'{}'", s.replace('\'', "'\\''"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_in;
+
+    #[test]
+    fn takes_a_folder_only_when_the_reply_is_clear() {
+        let one = "Welcome!\nsanterm-folder:/var/log\nsanterm-folder:/var/log\n";
+        assert_eq!(folder_in(one).as_deref(), Some("/var/log"));
+        assert_eq!(folder_in("santerm-folder:/a\nsanterm-folder:/b\n"), None);
+        assert_eq!(folder_in("santerm-folder:relative\n"), None);
+        assert_eq!(folder_in("santerm-folder:/bad\u{7}name\n"), None);
+        assert_eq!(folder_in("sh: not found\n"), None);
+    }
 }

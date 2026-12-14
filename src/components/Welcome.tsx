@@ -5,6 +5,7 @@ import { parseTarget, timeAgo } from "../lib/format";
 import { targetLabel } from "../lib/local";
 import { clearRecents, forgetRecent, useVisibleRecents } from "../lib/recents";
 import { isMac } from "../lib/platform";
+import { SHORTCUT_HELP } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
 import type { AuthMethod } from "../lib/types";
 
@@ -42,8 +43,6 @@ export function Welcome() {
       `${parsed.username}@${parsed.host}`,
     );
   }
-
-  const newTab = isMac ? "⌘T" : "Ctrl+Shift+T";
 
   return (
     <div className="welcome">
@@ -199,9 +198,24 @@ export function Welcome() {
           </section>
         )}
 
-        <p className="hint">
-          <kbd>{newTab}</kbd> opens a new tab. <kbd>Ctrl+Tab</kbd> switches between tabs.
-        </p>
+        <section className="welcome-sessions">
+          <header>
+            <h2>Shortcuts</h2>
+          </header>
+          <dl className="shortcut-list">
+            {SHORTCUT_HELP.map(({ action, keys }) => (
+              <div key={action}>
+                <dt>{action}</dt>
+                <dd>
+                  {keys.map((k) => (
+                    <kbd key={k}>{k}</kbd>
+                  ))}
+                </dd>
+              </div>
+            ))}
+          </dl>
+          {!isMac && <p className="hint">In full-screen programs such as tmux, vim or nano, Ctrl+B and Ctrl+S go to the program.</p>}
+        </section>
       </div>
     </div>
   );

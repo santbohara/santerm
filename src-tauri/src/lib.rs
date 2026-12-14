@@ -72,6 +72,7 @@ pub fn run() {
             commands::terminal_write,
             commands::terminal_resize,
             commands::terminal_close,
+            commands::terminal_folder,
             commands::hostkey_respond,
             commands::sftp_home,
             commands::sftp_list,

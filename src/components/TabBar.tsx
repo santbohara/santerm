@@ -1,12 +1,12 @@
-import { useEffect, useRef } from "react";
-import { LayoutGrid, Loader2, LockKeyhole, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type WheelEvent } from "react";
+import { ChevronLeft, ChevronRight, LayoutGrid, Loader2, LockKeyhole, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 import {
   activateTab,
   closeGroup,
   closeNewTab,
+  duplicateTab,
   focusedPane,
   hasEnded,
-  openConnection,
   openNewTab,
   reconnectGroup,
   reconnectTab,
@@ -35,17 +35,57 @@ export function TabBar() {
   const menu = useContextMenu();
   const strip = useRef<HTMLDivElement>(null);
 
-  // Keep the active tab in view when there are more tabs than room.
-  useEffect(() => {
+  // Tabs shrink to share the bar. Once they are as narrow as they go and still
+  // don't fit, the strip scrolls and gets an arrow on each side.
+  const [overflowing, setOverflowing] = useState(false);
+  const [atStart, setAtStart] = useState(true);
+  const [atEnd, setAtEnd] = useState(true);
+  const measure = useCallback(() => {
+    const el = strip.current;
+    if (!el) return;
+    const hidden = el.scrollWidth - el.clientWidth;
+    setOverflowing(hidden > 1);
+    setAtStart(el.scrollLeft <= 1);
+    setAtEnd(el.scrollLeft >= hidden - 1);
+  }, []);
+
+  const showActive = useCallback(() => {
     strip.current?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [activeTabId, tabs.length, newTab]);
+  }, []);
+
+  useLayoutEffect(measure, [measure, tabs, newTab, overflowing]);
+
+  // Keep the active tab in view when there are more tabs than room.
+  useEffect(showActive, [showActive, activeTabId, tabs.length, newTab, overflowing]);
+
+  useEffect(() => {
+    const observer = new ResizeObserver(() => {
+      showActive();
+      measure();
+    });
+    observer.observe(strip.current!);
+    return () => observer.disconnect();
+  }, [measure, showActive]);
+
+  /** A mouse wheel only turns up and down, so turn that sideways. */
+  function wheel(e: WheelEvent) {
+    // With Shift held, the webview already scrolls sideways.
+    if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current!.scrollLeft += e.deltaY;
+  }
+
+  const page = (direction: -1 | 1) => strip.current!.scrollBy({ left: direction * strip.current!.clientWidth * 0.8 });
 
   return (
     // The bar doubles as the window's title bar: empty space drags the window
     // and double-click maximises it (Tauri only reacts when the click lands on
     // the element carrying the attribute, so tabs and buttons stay clickable).
     <div className={`tabbar${isMac ? " mac" : ""}`} data-tauri-drag-region>
-      <div className="tabs" role="tablist" ref={strip}>
+      {overflowing && (
+        <button className="icon-btn tab-scroll" title="Scroll tabs left" aria-label="Scroll tabs left" disabled={atStart} onClick={() => page(-1)}>
+          <ChevronLeft size={16} />
+        </button>
+      )}
+      <div className="tabs" role="tablist" ref={strip} onScroll={measure} onWheel={wheel}>
         {units(tabs).map((panes) => {
           const tab = panes[0];
           const split = panes.length > 1;
@@ -78,10 +118,7 @@ export function TabBar() {
                   split
                     ? { label: "Reconnect all", disabled: !ended, onClick: () => reconnectGroup(tab.group) }
                     : { label: "Reconnect", disabled: !ended, onClick: () => reconnectTab(tab.id) },
-                  {
-                    label: "Duplicate",
-                    onClick: () => openConnection(tab.target, tab.title, tab.color, panes.length),
-                  },
+                  { label: "Duplicate", onClick: () => void duplicateTab(tab.group) },
                   { separator: true },
                   ...splitItems((n) => splitTab(focusedPane(panes), n), panes.length, status === "connecting"),
                   { separator: true },
@@ -147,6 +184,11 @@ export function TabBar() {
           </div>
         )}
       </div>
+      {overflowing && (
+        <button className="icon-btn tab-scroll" title="Scroll tabs right" aria-label="Scroll tabs right" disabled={atEnd} onClick={() => page(1)}>
+          <ChevronRight size={16} />
+        </button>
+      )}
       <button className="icon-btn tab-add" title="New tab" aria-label="New tab" onClick={openNewTab}>
         <Plus size={16} />
       </button>

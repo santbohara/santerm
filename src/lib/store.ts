@@ -20,6 +20,8 @@ export interface Tab {
   title: string;
   target: ConnectTarget;
   color?: string;
+  /** Where this pane starts instead of the session's folder, for a duplicated tab. */
+  openIn?: string;
   status: TabStatus;
   message?: string;
   cols: number;
@@ -127,6 +129,8 @@ interface State {
   sidebarWidth: number;
   theme: Theme;
   searchOpenFor: string | null;
+  /** The Sessions panel should take the keyboard into its search box. */
+  sessionSearch: boolean;
 
   /**
    * `session` edits a saved session. `tabId` saves an open (unsaved) tab, and
@@ -200,6 +204,7 @@ export const useStore = create<State>(() => ({
   sidebarWidth: read("sidebarWidth", 300, (v) => typeof v === "number" && v >= 220 && v <= 700),
   theme: read<Theme>("theme", prefersLight ? "light" : "dark", (v) => v === "dark" || v === "light"),
   searchOpenFor: null,
+  sessionSearch: false,
 
   sessionEditor: null,
   secretPrompt: null,
@@ -208,6 +213,14 @@ export const useStore = create<State>(() => ({
   hostKeys: [],
   toasts: [],
 }));
+
+/** Shows a panel, or closes the sidebar if that panel is already showing. */
+export function choosePanel(id: Panel) {
+  const { panel, sidebarOpen } = useStore.getState();
+  const next = id === panel && sidebarOpen ? { sidebarOpen: false } : { panel: id, sidebarOpen: true };
+  // Choosing for yourself overrides the sidebar hiding for a crowded split.
+  useStore.setState({ ...next, sidebarHiddenForSplit: false });
+}
 
 export const getTab = (id: string) => useStore.getState().tabs.find((t) => t.id === id);
 

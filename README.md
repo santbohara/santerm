@@ -35,6 +35,10 @@ Installers for Windows, macOS and Linux are published on the [Releases](https://
 
 To work on your own computer instead, pick a shell under **This computer** on the start screen or in the sidebar.
 
+Select text with the mouse to copy it, and right-click to paste. Shift+right-click opens the menu with Find, Clear and the rest. A program that uses the mouse itself, such as tmux with mouse mode on, gets your right-click instead.
+
+**Duplicate** in a tab's right-click menu opens another session in the folder the first one is in. SanTerm can tell that folder on Linux servers and in local shells on Linux and macOS, or from any shell that reports it (which **Follow terminal folder** sets up). Otherwise the copy starts in the session's usual folder.
+
 When a session ends or fails to connect, press **R** to reconnect or **Enter** to close its tab or pane.
 
 In a split tab, click a pane to work in it; the file explorer follows. Double-click a pane's title bar to enlarge it. Servers limit how many shells one connection may have (OpenSSH allows 10 by default); past that limit SanTerm signs in again for the extra panes.
@@ -46,12 +50,15 @@ In a split tab, click a pane to work in it; the file explorer follows. Double-cl
 | New session | Ctrl+Shift+T | ⌘T |
 | Close tab (or pane) | Ctrl+Shift+W | ⌘W |
 | Find in terminal | Ctrl+Shift+F | ⌘F |
-| Show or hide the sidebar | Ctrl+Shift+B | ⌘B |
+| Show or hide Sessions | Ctrl+S | ⌘S |
+| Show or hide Files | Ctrl+B | ⌘B |
+| Search sessions | Ctrl+Shift+S | ⌘⇧S |
+| Show or hide the sidebar | Ctrl+Shift+B | ⌘⇧B |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | same |
 | Copy / paste | Ctrl+Shift+C / Ctrl+Shift+V | ⌘C / ⌘V |
 | Text size | Ctrl+= / Ctrl+- / Ctrl+0 | ⌘= / ⌘- / ⌘0 |
 
-On Windows and Linux the shortcuts use Ctrl+Shift so they don't clash with shell keys such as Ctrl+W.
+On Windows and Linux the shortcuts use Ctrl+Shift so they don't clash with shell keys such as Ctrl+W. Ctrl+B and Ctrl+S are the exceptions: while a full-screen program such as tmux, vim or nano is running, those two keys go to it.
 
 ## Your data
 
