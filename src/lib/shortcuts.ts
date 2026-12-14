@@ -65,6 +65,28 @@ export function appShortcut(e: KeyboardEvent, fullScreen = false): AppAction | n
   return null;
 }
 
+const combo = (windowsAndLinux: string, mac: string) => (isMac ? mac : windowsAndLinux);
+
+/** What the New tab page lists. Keep it in step with `appShortcut` below and above. */
+export const SHORTCUT_HELP: { action: string; keys: string[] }[] = [
+  { action: "New tab", keys: [combo("Ctrl+Shift+T", "⌘T")] },
+  { action: "Close tab or pane", keys: [combo("Ctrl+Shift+W", "⌘W")] },
+  { action: "Next / previous tab", keys: ["Ctrl+Tab", "Ctrl+Shift+Tab"] },
+  ...(isMac ? [{ action: "Go to tab", keys: ["⌘1 – ⌘9"] }] : []),
+  { action: "Sessions panel", keys: [combo("Ctrl+S", "⌘S")] },
+  { action: "Files panel", keys: [combo("Ctrl+B", "⌘B")] },
+  { action: "Search sessions", keys: [combo("Ctrl+Shift+S", "⌘⇧S")] },
+  { action: "Show or hide sidebar", keys: [combo("Ctrl+Shift+B", "⌘⇧B")] },
+  { action: "Find in terminal", keys: [combo("Ctrl+Shift+F", "⌘F")] },
+  { action: "Copy", keys: ["Select text", combo("Ctrl+Shift+C", "⌘C")] },
+  { action: "Paste", keys: ["Right-click", combo("Ctrl+Shift+V", "⌘V")] },
+  { action: "Terminal menu", keys: ["Shift+Right-click"] },
+  { action: "Text bigger / smaller", keys: [combo("Ctrl+=", "⌘="), combo("Ctrl+-", "⌘-")] },
+  { action: "Normal text size", keys: [combo("Ctrl+0", "⌘0")] },
+  { action: "Reconnect an ended session", keys: ["R"] },
+  { action: "Close an ended session", keys: ["Enter"] },
+];
+
 /**
  * Keys for a session that has ended or failed to connect: R reconnects and
  * Enter closes the tab. Returns null if a text field, button or list has focus.
