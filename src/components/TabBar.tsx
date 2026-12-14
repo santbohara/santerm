@@ -4,9 +4,9 @@ import {
   activateTab,
   closeGroup,
   closeNewTab,
+  duplicateTab,
   focusedPane,
   hasEnded,
-  openConnection,
   openNewTab,
   reconnectGroup,
   reconnectTab,
@@ -78,10 +78,7 @@ export function TabBar() {
                   split
                     ? { label: "Reconnect all", disabled: !ended, onClick: () => reconnectGroup(tab.group) }
                     : { label: "Reconnect", disabled: !ended, onClick: () => reconnectTab(tab.id) },
-                  {
-                    label: "Duplicate",
-                    onClick: () => openConnection(tab.target, tab.title, tab.color, panes.length),
-                  },
+                  { label: "Duplicate", onClick: () => void duplicateTab(tab.group) },
                   { separator: true },
                   ...splitItems((n) => splitTab(focusedPane(panes), n), panes.length, status === "connecting"),
                   { separator: true },

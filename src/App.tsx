@@ -8,8 +8,8 @@ import { closeNewTab, closeTab, cycleTab, gotoTab, openNewTab, reconnectTab } fr
 import { handleTransfer, uploadPaths } from "./lib/explorer";
 import { loadLocalShells } from "./lib/local";
 import { appShortcut, endedSessionAction } from "./lib/shortcuts";
-import { hasChosenTheme, patchTab, persist, useStore } from "./lib/store";
-import { fontSizeStore, onTerminalSize, setTerminalTheme } from "./lib/terminals";
+import { choosePanel, hasChosenTheme, patchTab, persist, useStore } from "./lib/store";
+import { focusTerminal, fontSizeStore, onTerminalSize, runsFullScreen, setTerminalTheme } from "./lib/terminals";
 import { initVault, isOpen, lockNow } from "./lib/vault";
 import { Dialogs } from "./components/Dialogs";
 import { FilesPanel } from "./components/FilesPanel";
@@ -142,7 +142,8 @@ export function App() {
         }
       }
 
-      const action = appShortcut(e);
+      const inTerminal = e.target instanceof HTMLElement && e.target.classList.contains("xterm-helper-textarea");
+      const action = appShortcut(e, inTerminal && runsFullScreen(state.activeTabId));
       if (!action) return;
       e.preventDefault();
       e.stopPropagation();
@@ -163,6 +164,20 @@ export function App() {
           return state.activeTabId ? useStore.setState({ searchOpenFor: state.activeTabId }) : undefined;
         case "toggle-sidebar":
           return useStore.setState({ sidebarOpen: !state.sidebarOpen, sidebarHiddenForSplit: false });
+        case "toggle-panel": {
+          const wasInSidebar = document.activeElement?.closest(".sidebar");
+          choosePanel(action.panel);
+          // The panel that had the keyboard is gone, so give it back to the terminal.
+          if (wasInSidebar && state.activeTabId && state.newTab !== "active") focusTerminal(state.activeTabId);
+          return;
+        }
+        case "search-sessions":
+          return useStore.setState({
+            panel: "sessions",
+            sidebarOpen: true,
+            sidebarHiddenForSplit: false,
+            sessionSearch: true,
+          });
         case "zoom":
           return fontSizeStore.zoom(action.delta);
       }

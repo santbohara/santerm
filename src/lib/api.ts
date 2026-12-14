@@ -91,6 +91,7 @@ export const api = {
     resize: (connId: string, cols: number, rows: number) =>
       invoke<void>("terminal_resize", { connId, cols, rows }),
     close: (connId: string) => invoke<void>("terminal_close", { connId }),
+    folder: (connId: string) => invoke<string | null>("terminal_folder", { connId }),
   },
 
   sftp: {

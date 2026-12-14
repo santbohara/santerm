@@ -33,6 +33,17 @@ function knownFolder(id: string): string | undefined {
   return tab && r && r.generation === tab.generation ? r.path : undefined;
 }
 
+/** The folder a pane's shell is in, if it can be told without typing into it. */
+export async function currentFolder(id: string): Promise<string | undefined> {
+  const live = getTab(id)?.status === "connected";
+  const path = knownFolder(id) ?? (live ? await api.terminal.folder(id).catch(() => null) : null);
+  // Whatever a program printed could have "reported" a folder, so check it.
+  // eslint-disable-next-line no-control-regex
+  if (!path || /[\x00-\x1f\x7f-\x9f]/.test(path)) return undefined;
+  // Git Bash reports C:\Users as "/C:/Users".
+  return path.replace(/^\/(?=[A-Za-z]:)/, "");
+}
+
 export function setFollowTerminal(on: boolean) {
   persist("followTerminal", on);
   useStore.setState({ followTerminal: on });

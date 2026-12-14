@@ -99,6 +99,9 @@ there are (it is padded to 4 KiB blocks).
   use bracketed paste are not interrupted).
 * **"Open terminal here"** and start folders refuse paths containing control
   characters, which a hostile folder name could use to run commands.
+* **Duplicate** on a tab may run one fixed, read-only command on the server, on
+  a channel of its own, to read from `/proc` which folder your shell is in.
+  Nothing from the server or the app is put into that command.
 * **Split view** opens its shells over the one signed-in connection. If the
   server allows no more, SanTerm signs in again for the rest, reusing a password
   you typed only while that split is opening.

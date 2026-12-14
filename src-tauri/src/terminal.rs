@@ -9,6 +9,7 @@ use tokio::sync::mpsc;
 
 use crate::error::{AppError, Result};
 use crate::localfs::Disk;
+use crate::local;
 use crate::ssh::SshLink;
 use crate::state::Shared;
 
@@ -29,7 +30,7 @@ pub enum ShellCmd {
 
 enum Kind {
     Ssh(Arc<SshLink>),
-    Local { killer: Mutex<Box<dyn ChildKiller + Send + Sync>>, disk: Disk },
+    Local { killer: Mutex<Box<dyn ChildKiller + Send + Sync>>, disk: Disk, pid: Option<u32> },
 }
 
 /// One live terminal.
@@ -48,8 +49,9 @@ impl Conn {
         cmd: mpsc::UnboundedSender<ShellCmd>,
         killer: Box<dyn ChildKiller + Send + Sync>,
         disk: Disk,
+        pid: Option<u32>,
     ) -> Self {
-        let kind = Kind::Local { killer: Mutex::new(killer), disk };
+        let kind = Kind::Local { killer: Mutex::new(killer), disk, pid };
         Self { generation: uuid::Uuid::new_v4().to_string(), cmd, kind }
     }
 
@@ -73,6 +75,17 @@ impl Conn {
     pub fn link(&self) -> Option<&Arc<SshLink>> {
         match &self.kind {
             Kind::Ssh(link) => Some(link),
+            Kind::Local { .. } => None,
+        }
+    }
+
+    /// The folder the shell is in now, where that can be found out without
+    /// typing into it.
+    pub async fn folder(&self) -> Option<String> {
+        match &self.kind {
+            Kind::Ssh(link) => link.shell_folder().await,
+            // For a WSL shell the process here is only the launcher.
+            Kind::Local { disk: Disk::Host, pid, .. } => local::folder_of((*pid)?),
             Kind::Local { .. } => None,
         }
     }

@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronRight, Copy, Loader2, Pencil, Play, Plug, Plus, RotateCw, Save, Search, Server, SquareTerminal, Trash2, X } from "lucide-react";
 import { api } from "../lib/api";
 import {
@@ -19,6 +19,7 @@ import { shellName, targetLabel } from "../lib/local";
 import { clearRecents, forgetRecent, saveRecent, useVisibleRecents } from "../lib/recents";
 import { units, unitStatus } from "../lib/split";
 import { useStore, type Tab } from "../lib/store";
+import { focusTerminal } from "../lib/terminals";
 import type { LocalShell, Recent, SessionView } from "../lib/types";
 import { useContextMenu } from "./ContextMenu";
 import { splitItems } from "./splitMenu";
@@ -290,6 +291,23 @@ export function SessionsPanel() {
   const [query, setQuery] = useState("");
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const menu = useContextMenu();
+  const searchInput = useRef<HTMLInputElement>(null);
+  const searchRequested = useStore((s) => s.sessionSearch);
+
+  // Ctrl+Shift+S, which may have only just opened this panel.
+  useEffect(() => {
+    if (!searchRequested) return;
+    searchInput.current?.focus();
+    searchInput.current?.select();
+    useStore.setState({ sessionSearch: false });
+  }, [searchRequested]);
+
+  /** Escape clears the search and goes back to the terminal. */
+  function leaveSearch() {
+    setQuery("");
+    const { activeTabId, newTab } = useStore.getState();
+    if (activeTabId && newTab !== "active") focusTerminal(activeTabId);
+  }
 
   const openTabs = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -336,18 +354,21 @@ export function SessionsPanel() {
         </button>
       </div>
 
-      {(sessions.length > 0 || recentItems.length > 0 || openTabs.length > 0) && (
-        <div className="search">
-          <Search size={14} />
-          <input
-            placeholder="Search sessions"
-            aria-label="Search sessions"
-            value={query}
-            spellCheck={false}
-            onChange={(e) => setQuery(e.target.value)}
-          />
-        </div>
-      )}
+      {/* Always here: it must not vanish when nothing matches what's typed in it. */}
+      <div className="search">
+        <Search size={14} />
+        <input
+          ref={searchInput}
+          placeholder="Search sessions"
+          aria-label="Search sessions"
+          value={query}
+          spellCheck={false}
+          onChange={(e) => setQuery(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Escape") leaveSearch();
+          }}
+        />
+      </div>
 
       <div className="panel-scroll">
         {shellItems.length > 0 && <ThisComputer shells={shellItems} />}
@@ -358,18 +379,20 @@ export function SessionsPanel() {
             Saved <span className="count">{sessions.length}</span>
           </div>
         )}
-        {sessions.length === 0 ? (
-          <div className="empty">
-            <Server size={28} />
-            <p>No saved sessions yet.</p>
-            <button className="btn primary" onClick={() => edit()}>
-              New session
-            </button>
-          </div>
-        ) : groups.length === 0 && shellItems.length + openTabs.length + recentItems.length === 0 ? (
+        {query.trim() && groups.length + shellItems.length + openTabs.length + recentItems.length === 0 ? (
           <div className="empty">
             <p>Nothing matches “{query}”.</p>
           </div>
+        ) : sessions.length === 0 ? (
+          !query.trim() && (
+            <div className="empty">
+              <Server size={28} />
+              <p>No saved sessions yet.</p>
+              <button className="btn primary" onClick={() => edit()}>
+                New session
+              </button>
+            </div>
+          )
         ) : (
           groups.map(({ folder, items }) => (
             <section key={folder}>

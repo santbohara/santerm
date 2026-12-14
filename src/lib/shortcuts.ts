@@ -8,17 +8,32 @@ export type AppAction =
   | { type: "close-tab" }
   | { type: "search" }
   | { type: "toggle-sidebar" }
+  | { type: "toggle-panel"; panel: "sessions" | "files" }
+  | { type: "search-sessions" }
   | { type: "zoom"; delta: -1 | 0 | 1 };
 
 /**
  * Maps a key event to an app-level action, or null if it belongs to the
- * terminal. On Windows and Linux app shortcuts use Ctrl+Shift so they never
- * collide with shell keys (Ctrl+W, Ctrl+B, ...); on macOS they use Cmd.
+ * terminal. On Windows and Linux app shortcuts use Ctrl+Shift so they don't
+ * collide with shell keys (Ctrl+W, ...); on macOS they use Cmd.
+ *
+ * Ctrl+B and Ctrl+S, for the two panels, are the exceptions. tmux, vim and nano
+ * need those keys, so pass `fullScreen` when the key is headed for a terminal
+ * running such a program, and it keeps them.
  */
-export function appShortcut(e: KeyboardEvent): AppAction | null {
+export function appShortcut(e: KeyboardEvent, fullScreen = false): AppAction | null {
   const key = e.key;
 
   if (e.ctrlKey && key === "Tab") return { type: e.shiftKey ? "prev-tab" : "next-tab" };
+
+  const command = isMac ? e.metaKey && !e.ctrlKey && !e.altKey : e.ctrlKey && !e.altKey && !e.metaKey;
+  if (command) {
+    const letter = key.toLowerCase();
+    if (letter === "s" && e.shiftKey) return { type: "search-sessions" };
+    if (!e.shiftKey && (letter === "b" || letter === "s") && (isMac || !fullScreen)) {
+      return { type: "toggle-panel", panel: letter === "b" ? "files" : "sessions" };
+    }
+  }
 
   const primary = isMac
     ? e.metaKey && !e.ctrlKey && !e.altKey

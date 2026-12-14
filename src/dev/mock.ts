@@ -92,8 +92,13 @@ function send(connId: string, text: string) {
   outputs.get(connId)?.(enc.encode(text));
 }
 
+/** Where each terminal last `cd`d to, for Duplicate. */
+const folders = new Map<string, string>();
+
 function runCommand(connId: string, cmd: string) {
-  if (cmd === "ls") {
+  if (cmd.startsWith("cd ")) {
+    folders.set(connId, cmd.slice(3));
+  } else if (cmd === "ls") {
     send(connId, "\x1b[1;34mlogs\x1b[0m  \x1b[1;34mprojects\x1b[0m  \x1b[1;36mcurrent\x1b[0m  \x1b[1;32mdeploy.sh\x1b[0m  notes.md  docker-compose.yml  backup-2026-12.tar.gz\r\n");
   } else if (cmd === "uptime") {
     send(connId, " 14:02:11 up 41 days,  3:17,  2 users,  load average: 0.12, 0.09, 0.08\r\n");
@@ -253,12 +258,20 @@ export function installMock() {
           setTimeout(() => send(connId, PROMPT), 60);
           return null;
         }
+        case "terminal_folder":
+          return folders.get(a.connId) ?? null;
+        case "plugin:clipboard-manager|write_text":
+          (window as any).__clipboard = a.text;
+          return null;
+        case "plugin:clipboard-manager|read_text":
+          return (window as any).__clipboard ?? "";
         case "terminal_close":
           shared.delete(a.connId);
           return null;
         case "ssh_connect": {
           const { req, output, closed } = a;
           ((window as any).__connects ??= []).push(req.connId);
+          ((window as any).__startDirs ??= []).push(req.target.startDir ?? null);
           shared.delete(req.connId);
           if (params.has("hostkey")) {
             const accepted = new Promise<boolean>((resolve) => (hostKeyAnswer = resolve));

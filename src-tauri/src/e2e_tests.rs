@@ -242,6 +242,47 @@ fn noise(len: usize) -> Vec<u8> {
 // -
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_shell_says_which_folder_it_is_in() {
+    let cfg = require_server!();
+    let (state, events) = setup(true);
+    let dir = scratch("santerm folder's");
+    let here = dir.canonicalize().unwrap().to_str().unwrap().to_string();
+    let folder_of = |id: &str| {
+        let conn = state.conn(id).unwrap();
+        async move { conn.folder().await }
+    };
+    let type_in = |id: &str, line: String| state.conn(id).unwrap().send(ShellCmd::Write(line.into_bytes()));
+
+    let first = connect(&events, &state, request(&cfg, "a", &cfg.key, None)).await;
+    assert!(first.result.ok, "connect failed: {:?}", first.result.message);
+    // Moved there by hand, as a user would, so the shell reports nothing.
+    type_in("a", format!("cd \"{here}\" && echo arr''ived\n"));
+    wait_for_output(&first.output, "arrived").await;
+    assert_eq!(folder_of("a").await, Some(here.clone()));
+
+    // With a program in front, it is still the folder that program runs in.
+    type_in("a", "echo wait''ing; sleep 30\n".into());
+    wait_for_output(&first.output, "waiting").await;
+    assert_eq!(folder_of("a").await, Some(here.clone()));
+    type_in("a", "\u{3}".into());
+
+    // Two shells on one connection: there is an answer only if they agree.
+    let pane = split(&state, "a", "p".into(), Some(&here)).await.expect("another shell");
+    type_in("p", "echo rea''dy\n".into());
+    wait_for_output(&pane.output, "ready").await;
+    assert_eq!(folder_of("a").await, Some(here.clone()));
+    type_in("p", "cd / && echo mov''ed\n".into());
+    wait_for_output(&pane.output, "moved").await;
+    assert_eq!(folder_of("a").await, None);
+
+    state.conn("p").unwrap().send(ShellCmd::Close);
+    pane.closed.await.unwrap();
+    state.conn("a").unwrap().send(ShellCmd::Close);
+    first.closed.await.unwrap();
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn split_shells_share_one_connection() {
     let cfg = require_server!();
     let (state, events) = setup(true);

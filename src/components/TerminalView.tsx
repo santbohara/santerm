@@ -15,6 +15,7 @@ import {
   fontSizeStore,
   hasSelection,
   pasteInto,
+  programWantsMouse,
   refit,
   selectAll,
 } from "../lib/terminals";
@@ -128,8 +129,18 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
       ref={pane}
       onMouseDownCapture={claim}
       onContextMenu={(e) => {
+        const target = e.target as HTMLElement;
+        // The find box keeps the system's own menu.
+        if (target.closest("input")) return;
         // The menu hands focus back to whatever had it, so make that this terminal.
         focusTerminal(tab.id);
+        // Right-click pastes. Shift+right-click and the menu key open the menu.
+        if (e.button === 2 && !e.shiftKey && tab.status === "connected" && target.closest(".term-mount")) {
+          e.preventDefault();
+          // A program that asked for the mouse has been sent the click already.
+          if (!programWantsMouse(tab.id)) void pasteInto(tab.id);
+          return;
+        }
         menu.open(e, [
           { label: "Copy", hint: copyHint, disabled: !hasSelection(tab.id), onClick: () => void copySelection(tab.id) },
           { label: "Paste", hint: pasteHint, onClick: () => void pasteInto(tab.id) },
