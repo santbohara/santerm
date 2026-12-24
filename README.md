@@ -4,9 +4,9 @@
 
 An SSH terminal with a built-in file explorer. Open a server, run commands and move files in one window, on Windows, macOS and Linux.
 
-![SanTerm showing a terminal next to the file explorer](docs/screenshot.png)
+![SanTerm with the file explorer beside a tab split into two terminals, the left half of the window in dark mode and the right half in light mode](docs/screenshot.png)
 
-<sub>Screenshot with demo data.</sub>
+<sub>One window, half in dark and half in light mode. Shown with demo data.</sub>
 
 ## Features
 
@@ -14,22 +14,32 @@ An SSH terminal with a built-in file explorer. Open a server, run commands and m
 - **Split view.** Right-click a session or tab and split it into 2, 4, 6 or 8 panes. Every pane opens in the session's start folder over a single sign-in, and **Type in all panes** sends what you type to each of them. A session can remember its layout.
 - **Local terminals.** Open a shell on your own computer in a tab: bash, zsh or fish on Linux and macOS; PowerShell, Command Prompt, Git Bash and your WSL distributions on Windows. Save one as a session with its own start folder. The file explorer shows this computer's files beside them (a WSL tab shows the Linux files).
 - **File explorer.** Browse the server beside the terminal. Upload, download, rename, delete and create folders. Drag files onto the window to upload. Folders transfer with progress and can be cancelled.
-- **Saved sessions.** Keep your servers in named groups with colours, or type `user@host:port` to connect right away. A session can have its own terminal colors, such as red for production.
-- **Import from SSH config.** Copy the servers in `~/.ssh/config` into your saved sessions.
-- **Snippets.** Keep commands you use often and send them to the terminal with one click.
-- **Reconnects by itself.** When a connection drops, SanTerm keeps trying to get it back. The shell on the server starts anew, so use tmux or screen for work that must survive.
+- **Saved sessions.** Keep your servers in named groups with colors, or type `user@host:port` to connect right away. A session can have its own terminal colors, such as red for production.
+- **Import from SSH config.** Copy the servers in `~/.ssh/config` into your saved sessions. Servers that need a jump host can't be imported.
+- **Snippets.** Keep commands you use often and send them to the terminal with one click. Each one can run right away or wait for you to press Enter.
+- **Reconnects by itself.** When a connection drops, SanTerm keeps trying to get it back. You can try right away, stop it, or turn this off in Settings. The shell on the server starts anew, so use tmux or screen for work that must survive.
 - **Tabs that keep up.** Drag tabs to reorder them and double-click one to rename it. Tabs in the background show when they have new output or ring the bell. SanTerm asks before closing one that is in use, can reopen closed tabs, and can open your last tabs at startup.
 - **Recent connections.** Servers you connect to without saving are remembered, so you can reconnect with a double-click. SanTerm stores only the address and sign-in method for these, never a password.
 - **Safe by default.** The first connection to a server asks you to confirm its fingerprint, and a changed fingerprint shows a clear warning.
 - **Encrypted storage.** Everything SanTerm saves is encrypted. You can also add a master password and an automatic lock. See [Your data](#your-data).
 - **Terminal comforts.** Search, copy and paste, saving the output to a file, and text zoom.
+- **Light and dark.** SanTerm follows your system, or you can switch with the sun or moon button in the left bar.
 - **Colors.** Eleven palettes, each in light and dark. The whole window takes the colors of the one you choose, not just the terminal. A session with its own colors keeps them in its tab and terminal.
 - **Settings.** Colors, font, line spacing and cursor; how the mouse, scrolling, tabs and reconnecting behave; and how your data is protected. Open them with the gear in the left bar.
 - **Open tabs list.** The arrow at the top right lists every open tab, with a search box, and the ones you closed last.
 
 ## Install
 
-Installers for Windows, macOS and Linux are published on the [Releases](https://github.com/santbohara/santerm/releases) page. If there is no release for your system yet, [build it from source](#build-from-source).
+Download the installer for your system from the [latest release](https://github.com/santbohara/santerm/releases/latest). For any other system, [build it from source](#build-from-source).
+
+| System | File name ends in |
+| --- | --- |
+| Windows (64-bit) | `x64-setup.exe` or `x64_en-US.msi` |
+| macOS, Apple Silicon (M1 and later) | `aarch64.dmg` |
+| macOS, Intel | `x64.dmg` |
+| Debian, Ubuntu (64-bit) | `amd64.deb` |
+| Fedora, openSUSE (64-bit) | `x86_64.rpm` |
+| Other Linux (64-bit) | `amd64.AppImage` |
 
 - **macOS:** builds are not signed yet, so macOS warns the first time you open the app. You can allow it in System Settings under Privacy & Security.
 - **Linux:** needs WebKitGTK 4.1, which most current distributions include.
@@ -52,9 +62,11 @@ In a split tab, click a pane to work in it; the file explorer follows. Double-cl
 
 ### Keyboard shortcuts
 
+The keyboard button in the left bar also lists them in the app.
+
 | Action | Windows / Linux | macOS |
 | --- | --- | --- |
-| New session | Ctrl+Shift+T | ⌘T |
+| New tab | Ctrl+Shift+T | ⌘T |
 | Close tab (or pane) | Ctrl+Shift+W | ⌘W |
 | Reopen closed tab | Ctrl+Shift+Z | ⌘⇧T |
 | Find in terminal | Ctrl+Shift+F | ⌘F |
@@ -63,6 +75,7 @@ In a split tab, click a pane to work in it; the file explorer follows. Double-cl
 | Search sessions | Ctrl+Shift+S | ⌘⇧S |
 | Show or hide the sidebar | Ctrl+Shift+B | ⌘⇧B |
 | Next / previous tab | Ctrl+Tab / Ctrl+Shift+Tab | same |
+| Go to a tab by number | | ⌘1 to ⌘9 |
 | Move tab left / right | Ctrl+Shift+← / Ctrl+Shift+→ | ⌘⇧← / ⌘⇧→ |
 | List open tabs | Ctrl+Shift+A | ⌘⇧A |
 | Show or hide Settings | Ctrl+, | ⌘, |
