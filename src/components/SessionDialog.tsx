@@ -7,6 +7,8 @@ import { errorText, recentId } from "../lib/format";
 import { shellName } from "../lib/local";
 import { panesOf, SPLIT_SIZES } from "../lib/split";
 import { getTab, patchTab, useStore } from "../lib/store";
+import { setTerminalPalette } from "../lib/terminals";
+import { PALETTES } from "../lib/theme";
 import type { AuthMethod, SessionInput, SessionSecrets, SessionView } from "../lib/types";
 import { Modal } from "./Modal";
 
@@ -47,6 +49,7 @@ export function SessionDialog() {
       startDir: tab.target.startDir,
       shell: tab.target.shell,
       color: tab.color,
+      palette: tab.palette,
       split: panesOf(useStore.getState().tabs, tab.group).length,
     }) ??
     (editor.shell ? { name: shellName(editor.shell), shell: editor.shell } : undefined);
@@ -70,6 +73,7 @@ export function SessionDialog() {
   const [startDir, setStartDir] = useState(base?.startDir ?? "");
   const [folder, setFolder] = useState(base?.folder ?? "");
   const [color, setColor] = useState(base?.color ?? "");
+  const [palette, setPalette] = useState(base?.palette ?? "");
   const [panes, setPanes] = useState<number>(SPLIT_SIZES.find((n) => n === base?.split) ?? 1);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -124,6 +128,7 @@ export function SessionDialog() {
         startDir: startDir || undefined,
         folder: folder || undefined,
         color: color || undefined,
+        palette: palette || undefined,
         split: panes > 1 ? panes : undefined,
       };
       const input: SessionInput = local
@@ -158,6 +163,10 @@ export function SessionDialog() {
           patchTab(pane.id, { title: saved.name, color: saved.color, target: { ...pane.target, profileId: saved.id } });
         }
       } else if (connect) openSession(saved);
+      for (const open of useStore.getState().tabs.filter((t) => t.target.profileId === saved.id)) {
+        patchTab(open.id, { palette: saved.palette });
+        setTerminalPalette(open.id, saved.palette);
+      }
     } catch (e) {
       setError(errorText(e));
       setBusy(false);
@@ -173,6 +182,7 @@ export function SessionDialog() {
     <Modal
       title={existing ? "Edit session" : tab || recent ? "Save session" : "New session"}
       onClose={close}
+      form
       width={500}
       footer={
         <>
@@ -222,16 +232,22 @@ export function SessionDialog() {
           </div>
         )}
 
-        <label className="field">
-          <span>Name</span>
-          <input
-            className="input"
-            data-autofocus={local || undefined}
-            value={name}
-            placeholder={local ? shellName(shell) : host || "My server"}
-            onChange={(e) => setName(e.target.value)}
-          />
-        </label>
+        <div className="row">
+          <label className="field grow">
+            <span>Name</span>
+            <input
+              className="input"
+              data-autofocus={local || undefined}
+              value={name}
+              placeholder={local ? shellName(shell) : host || "My server"}
+              onChange={(e) => setName(e.target.value)}
+            />
+          </label>
+          <label className="field grow">
+            <span>Group</span>
+            <input className="input" value={folder} placeholder="None" onChange={(e) => setFolder(e.target.value)} />
+          </label>
+        </div>
 
         {local ? (
           <>
@@ -257,10 +273,6 @@ export function SessionDialog() {
                   </button>
                 )}
               </div>
-            </label>
-            <label className="field">
-              <span>Group</span>
-              <input className="input" value={folder} placeholder="None" onChange={(e) => setFolder(e.target.value)} />
             </label>
           </>
         ) : (
@@ -381,35 +393,42 @@ export function SessionDialog() {
 
           {auth === "agent" && <p className="muted small">SanTerm will use the keys loaded in your SSH agent.</p>}
 
-          <div className="row">
-            <label className="field grow">
-              <span>Start in folder</span>
-              <input className="input" value={startDir} spellCheck={false} placeholder="Home folder" onChange={(e) => setStartDir(e.target.value)} />
-            </label>
-            <label className="field grow">
-              <span>Group</span>
-              <input className="input" value={folder} placeholder="None" onChange={(e) => setFolder(e.target.value)} />
-            </label>
-          </div>
+          <label className="field">
+            <span>Start in folder</span>
+            <input className="input" value={startDir} spellCheck={false} placeholder="Home folder" onChange={(e) => setStartDir(e.target.value)} />
+          </label>
           </>
         )}
 
-        <div className="field">
-          <span id="panes-label">Panes</span>
-          <div className="seg" role="radiogroup" aria-labelledby="panes-label">
-            {[1, ...SPLIT_SIZES].map((n) => (
-              <button
-                key={n}
-                type="button"
-                role="radio"
-                aria-checked={panes === n}
-                className={panes === n ? "on" : ""}
-                onClick={() => setPanes(n)}
-              >
-                {n}
-              </button>
-            ))}
+        <div className="row">
+          <div className="field grow">
+            <span id="panes-label">Panes</span>
+            <div className="seg" role="radiogroup" aria-labelledby="panes-label">
+              {[1, ...SPLIT_SIZES].map((n) => (
+                <button
+                  key={n}
+                  type="button"
+                  role="radio"
+                  aria-checked={panes === n}
+                  className={panes === n ? "on" : ""}
+                  onClick={() => setPanes(n)}
+                >
+                  {n}
+                </button>
+              ))}
+            </div>
           </div>
+          <label className="field grow">
+            <span>Terminal colors</span>
+            <select className="input" value={palette} onChange={(e) => setPalette(e.target.value)}>
+              <option value="">Same as in Settings</option>
+              {PALETTES.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
 
         <div className="field">

@@ -8,6 +8,7 @@ mod localfs;
 mod model;
 mod sftp;
 mod ssh;
+mod sshconfig;
 mod state;
 mod store;
 mod terminal;
@@ -53,6 +54,12 @@ pub fn run() {
             commands::sessions_list,
             commands::session_save,
             commands::session_delete,
+            commands::ssh_config_hosts,
+            commands::snippets_list,
+            commands::snippet_save,
+            commands::snippet_delete,
+            commands::tabs_list,
+            commands::tabs_save,
             commands::recents_list,
             commands::recent_add,
             commands::recent_remove,
@@ -73,6 +80,8 @@ pub fn run() {
             commands::terminal_resize,
             commands::terminal_close,
             commands::terminal_folder,
+            commands::terminal_busy,
+            commands::text_save,
             commands::hostkey_respond,
             commands::sftp_home,
             commands::sftp_list,

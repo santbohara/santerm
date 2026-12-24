@@ -50,6 +50,7 @@ import { onWindowsDrives, windowsPath } from "../lib/local";
 import { useStore, type ExplorerState, type SortKey, type Tab } from "../lib/store";
 import type { FileEntry, TransferEvent } from "../lib/types";
 import { useContextMenu, type MenuItem } from "./ContextMenu";
+import { PanelHead } from "./PanelParts";
 
 const IMAGE = new Set(["png", "jpg", "jpeg", "gif", "webp", "svg", "bmp", "ico", "avif"]);
 const ARCHIVE = new Set(["zip", "tar", "gz", "tgz", "bz2", "xz", "7z", "rar", "zst"]);
@@ -77,9 +78,7 @@ export function FilesPanel() {
   if (!tab) {
     return (
       <div className="panel">
-        <div className="panel-head">
-          <h2>Files</h2>
-        </div>
+        <PanelHead title="Files" />
         <div className="empty">
           <Folder size={28} />
           <p>Connect to a session to browse its files.</p>
@@ -88,12 +87,10 @@ export function FilesPanel() {
     );
   }
   if (tab.status !== "connected" || !ex) {
-    const waiting = tab.status === "connecting";
+    const waiting = tab.status === "connecting" || tab.retry;
     return (
       <div className="panel">
-        <div className="panel-head">
-          <h2>Files</h2>
-        </div>
+        <PanelHead title="Files" />
         <div className="empty">
           <Folder size={28} />
           <p>{waiting ? "Waiting for the connection…" : "This session isn't connected."}</p>
@@ -281,24 +278,18 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
 
   return (
     <div className="panel files">
-      <div className="panel-head">
-        <h2>Files</h2>
-        <span className="panel-sub">{tab.title}</span>
-      </div>
-
-      <div className="toolbar" role="toolbar" aria-label="File actions">
-        <button className="icon-btn" title="Parent folder" aria-label="Parent folder" disabled={ex.cwd === "/"} onClick={() => goUp(id)}>
-          <ArrowUp size={16} />
+      <PanelHead title="Files" sub={tab.title}>
+        <button
+          className="icon-btn"
+          title={ex.showHidden ? "Hide hidden files" : "Show hidden files"}
+          aria-label="Show hidden files"
+          aria-pressed={ex.showHidden}
+          onClick={() => toggleHidden(id)}
+        >
+          {ex.showHidden ? <Eye size={15} /> : <EyeOff size={15} />}
         </button>
-        <button className="icon-btn" title="Refresh" aria-label="Refresh" onClick={() => void refresh(id)}>
-          <RefreshCw size={15} className={ex.loading ? "spin" : ""} />
-        </button>
-        <button className="icon-btn" title="Home folder" aria-label="Home folder" onClick={() => void goHome(id)}>
-          <House size={16} />
-        </button>
-        <span className="toolbar-sep" />
         <button className="icon-btn" title="New folder" aria-label="New folder" disabled={driveList} onClick={() => void createFolder(id)}>
-          <FolderPlus size={16} />
+          <FolderPlus size={15} />
         </button>
         {!local && (
           <>
@@ -314,7 +305,7 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
                 ]);
               }}
             >
-              <Upload size={16} />
+              <Upload size={15} />
             </button>
             <button
               className="icon-btn"
@@ -323,73 +314,76 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
               disabled={selectedEntries.length === 0}
               onClick={() => void downloadEntries(id, selectedEntries)}
             >
-              <Download size={16} />
+              <Download size={15} />
             </button>
           </>
         )}
-        <span className="toolbar-fill" />
-        <button
-          className={`icon-btn${ex.showHidden ? " on" : ""}`}
-          title={ex.showHidden ? "Hide hidden files" : "Show hidden files"}
-          aria-label="Show hidden files"
-          aria-pressed={ex.showHidden}
-          onClick={() => toggleHidden(id)}
-        >
-          {ex.showHidden ? <Eye size={16} /> : <EyeOff size={16} />}
-        </button>
-      </div>
+      </PanelHead>
 
-      <div className="pathbar">
-        {editingPath ? (
-          <input
-            className="path-input"
-            autoFocus
-            spellCheck={false}
-            aria-label="Folder path"
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => setEditingPath(false)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") {
-                void loadDir(id, draft.trim() || ex.cwd);
-                setEditingPath(false);
-              } else if (e.key === "Escape") {
-                setEditingPath(false);
-              }
-            }}
-            onFocus={(e) => e.currentTarget.select()}
-          />
-        ) : (
-          <nav
-            className="crumbs"
-            aria-label="Current folder"
-            ref={crumbsRef}
-            title="Click the empty space to type a path"
-            onClick={(e) => {
-              if (e.target === e.currentTarget) {
-                setDraft(shownPath(ex.cwd));
-                setEditingPath(true);
-              }
-            }}
-          >
-            {breadcrumbs(ex.cwd).map((c, i, all) => (
-              <span className="crumb-wrap" key={c.path}>
-                {i > 1 && <ChevronRight size={12} className="crumb-sep" />}
-                <button className={`crumb${i === all.length - 1 ? " current" : ""}`} onClick={() => void loadDir(id, c.path)}>
-                  {c.label}
-                </button>
-              </span>
-            ))}
-            <span
-              className="crumb-fill"
-              onClick={() => {
-                setDraft(shownPath(ex.cwd));
-                setEditingPath(true);
+      <div className="path-row" role="toolbar" aria-label="Folder">
+        <button className="icon-btn" title="Parent folder" aria-label="Parent folder" disabled={ex.cwd === "/"} onClick={() => goUp(id)}>
+          <ArrowUp size={15} />
+        </button>
+        <button className="icon-btn" title="Home folder" aria-label="Home folder" onClick={() => void goHome(id)}>
+          <House size={15} />
+        </button>
+        <div className="pathbar">
+          {editingPath ? (
+            <input
+              className="path-input"
+              autoFocus
+              spellCheck={false}
+              aria-label="Folder path"
+              value={draft}
+              onChange={(e) => setDraft(e.target.value)}
+              onBlur={() => setEditingPath(false)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") {
+                  void loadDir(id, draft.trim() || ex.cwd);
+                  setEditingPath(false);
+                } else if (e.key === "Escape") {
+                  setEditingPath(false);
+                }
               }}
+              onFocus={(e) => e.currentTarget.select()}
             />
-          </nav>
-        )}
-        {ex.loading && <span className="loadbar" aria-hidden />}
+          ) : (
+            <nav
+              className="crumbs"
+              aria-label="Current folder"
+              ref={crumbsRef}
+              title="Click the empty space to type a path"
+              onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                  setDraft(shownPath(ex.cwd));
+                  setEditingPath(true);
+                }
+              }}
+            >
+              {breadcrumbs(ex.cwd).map((c, i, all) => (
+                <span className="crumb-wrap" key={c.path}>
+                  {i > 1 && <ChevronRight size={12} className="crumb-sep" />}
+                  <button className={`crumb${i === all.length - 1 ? " current" : ""}`} onClick={() => void loadDir(id, c.path)}>
+                    {c.label}
+                  </button>
+                </span>
+              ))}
+              <span
+                className="crumb-fill"
+                onClick={() => {
+                  setDraft(shownPath(ex.cwd));
+                  setEditingPath(true);
+                }}
+              />
+            </nav>
+          )}
+          {!editingPath && (
+            <button className="icon-btn" title="Refresh" aria-label="Refresh" onClick={() => void refresh(id)}>
+              <RefreshCw size={13} className={ex.loading ? "spin" : ""} />
+            </button>
+          )}
+          {ex.loading && <span className="loadbar" aria-hidden />}
+        </div>
       </div>
 
       <div className="file-head" role="row">
@@ -451,9 +445,9 @@ function Browser({ tab, ex }: { tab: Tab; ex: ExplorerState }) {
 
       <div className="file-foot">
         <span className="file-count">
-          {rows.length} {rows.length === 1 ? "item" : "items"}
-          {selectedEntries.length > 0 && ` · ${selectedEntries.length} selected`}
-          {hiddenCount > 0 && !ex.showHidden && ` · ${hiddenCount} hidden`}
+          {selectedEntries.length > 0
+            ? `${selectedEntries.length} of ${rows.length} selected`
+            : `${rows.length} ${rows.length === 1 ? "item" : "items"}${hiddenCount > 0 ? ` · ${hiddenCount} hidden` : ""}`}
         </span>
         {canFollow(tab.target.shell) && (
           <label className="follow-toggle" title="Show the folder the terminal is in, whenever it changes">

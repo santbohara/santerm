@@ -24,11 +24,19 @@ src/                 React interface
   lib/terminals.ts   xterm.js instances, kept outside React so background tabs keep their scrollback
   lib/connections.ts opening, splitting, reconnecting and closing tabs
   lib/split.ts       split tabs: layout, zoom and typing in all panes
+  lib/settings.ts    what the Settings panel can change, with defaults (palettes are in lib/theme.ts)
+  lib/colors.ts      works out the window's colors from a palette, and keeps text readable on them
+  lib/closing.ts     asking before a tab closes, and reopening closed ones
+  lib/restore.ts     opening the last tabs again at startup
+  lib/activity.ts    marks on background tabs
+  lib/snippets.ts    saved commands
+  lib/focus.ts       gives the keyboard back to the terminal after clicks elsewhere
   components/        tabs, sidebar panels, terminal, file explorer, dialogs
 src-tauri/src/
   terminal.rs        a running terminal, over SSH or on this computer
   ssh.rs             connecting, host keys, sign-in, the shell
   local.rs           finding and running the shells on this computer
+  sshconfig.rs       reading ~/.ssh/config for import
   sftp.rs            listing, rename, new folder, delete
   transfer.rs        uploads and downloads with progress and cancel
   vault.rs           the encrypted file format

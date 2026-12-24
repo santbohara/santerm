@@ -8,17 +8,18 @@ is protected, how, and what is not.
 
 Everything SanTerm remembers lives in a single file, `vault.json`, in its data
 folder. It holds your saved sessions, saved passwords and key passphrases, recent
-connections and trusted server keys. Nothing about your servers is written
+connections, trusted server keys, command snippets and, if you turn that on, the
+tabs to reopen. Nothing about your servers is written
 anywhere else, and the file reveals neither the host names nor how many sessions
 there are (it is padded to 4 KiB blocks).
 
 | Data | Stored | Protected by |
 | --- | --- | --- |
-| Sessions, recents, trusted host keys | `vault.json` | the vault key |
+| Sessions, recents, trusted host keys, snippets, tabs to reopen | `vault.json` | the vault key |
 | Saved passwords and key passphrases | `vault.json` | the vault key |
 | The vault key | OS keychain, **or** wrapped by your master password | the keychain, **or** the password |
 | Private key files (`~/.ssh/...`) | untouched, never copied | their own passphrase |
-| Window size, theme, font size | the browser store | not secret |
+| Window size, theme, settings | the browser store | not secret |
 
 ## How
 
@@ -40,7 +41,7 @@ there are (it is padded to 4 KiB blocks).
 * **Without a keychain** (a Linux machine with no secret service, for example),
   SanTerm asks you to choose a master password on first run, or to continue
   without saving anything.
-* **Locking.** With a master password the app can be locked (title-bar button, or
+* **Locking.** With a master password the app can be locked (the lock in the left bar, or
   automatically after 5 to 60 idle minutes). Locking discards the vault key and
   every decrypted session, password and host key from the backend, and removes
   them from the UI. Open terminals keep running underneath.
@@ -77,8 +78,8 @@ there are (it is padded to 4 KiB blocks).
   backups, snapshots or on SSDs and journaling file systems (overwriting can't
   be guaranteed to reach old blocks), the swap file or hibernation image, and
   strings held by the web view's JavaScript engine. Use full-disk encryption.
-* **What you see in a terminal** (scrollback is held in memory and never saved),
-  and anything on the servers themselves.
+* **What you see in a terminal** (scrollback is held in memory and only saved
+  when you choose **Save output**, as a plain text file where you pick), and anything on the servers themselves.
 * **Forgotten master passwords.** There is no recovery. That is the point.
 
 ## Connections
@@ -102,6 +103,10 @@ there are (it is padded to 4 KiB blocks).
 * **Duplicate** on a tab may run one fixed, read-only command on the server, on
   a channel of its own, to read from `/proc` which folder your shell is in.
   Nothing from the server or the app is put into that command.
+* **Reconnecting** after a dropped connection checks the host key as always, uses
+  only saved passwords, keys or the agent, and never while the saved data is
+  locked. If a password is needed it stops and waits for you.
+* **Snippets** go through the same checks as pasted text.
 * **Split view** opens its shells over the one signed-in connection. If the
   server allows no more, SanTerm signs in again for the rest, reusing a password
   you typed only while that split is opening.
@@ -123,6 +128,9 @@ there are (it is padded to 4 KiB blocks).
   program or arguments of its own. It can type into a running shell, as you do,
   so a flaw that let hostile content run script inside the window would reach
   your computer. The content security policy above is what guards against that.
+* **Files outside the vault.** Importing reads `~/.ssh/config` and the files it
+  includes, and never changes them. Saving output always goes through the
+  system's save dialog; the interface can't choose the path.
 * Dependencies are scanned for known vulnerabilities in CI on every push and
   weekly (`cargo audit`, `npm audit`), GitHub Actions are pinned to commit
   hashes, and Dependabot keeps both current.

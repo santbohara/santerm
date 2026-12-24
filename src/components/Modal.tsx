@@ -1,5 +1,6 @@
 import { useEffect, useRef, type ReactNode } from "react";
 import { X } from "lucide-react";
+import { restoreFocus } from "../lib/focus";
 
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
@@ -10,10 +11,12 @@ interface Props {
   children: ReactNode;
   footer?: ReactNode;
   width?: number;
+  /** A form: a click beside it doesn't throw away what was typed. */
+  form?: boolean;
 }
 
-/** Dialog shell: Esc and backdrop-click close it, Tab stays inside it. */
-export function Modal({ title, onClose, children, footer, width = 440 }: Props) {
+/** Dialog shell: Esc and a click beside it close it, Tab stays inside it. */
+export function Modal({ title, onClose, children, footer, width = 440, form = false }: Props) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -25,6 +28,8 @@ export function Modal({ title, onClose, children, footer, width = 440 }: Props) 
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        // Handled here in full: closing moves the focus, and the terminal must not get the rest of it.
+        e.preventDefault();
         e.stopPropagation();
         closeRef.current();
       } else if (e.key === "Tab") {
@@ -45,6 +50,7 @@ export function Modal({ title, onClose, children, footer, width = 440 }: Props) 
     return () => {
       document.removeEventListener("keydown", onKey, true);
       previous?.focus?.();
+      restoreFocus();
     };
   }, []);
 
@@ -52,7 +58,7 @@ export function Modal({ title, onClose, children, footer, width = 440 }: Props) 
     <div
       className="backdrop"
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !form) onClose();
       }}
     >
       <div className="modal" role="dialog" aria-modal="true" aria-label={title} ref={ref} tabIndex={-1} style={{ width }}>

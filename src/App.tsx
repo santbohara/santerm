@@ -1,28 +1,46 @@
-import { useEffect, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useState, type PointerEvent, type ReactNode } from "react";
 import { getCurrentWebview } from "@tauri-apps/api/webview";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { UnlistenFn } from "@tauri-apps/api/event";
 import { Upload } from "lucide-react";
 import { api } from "./lib/api";
-import { closeNewTab, closeTab, cycleTab, gotoTab, openNewTab, reconnectTab } from "./lib/connections";
+import { closeNewTab, cycleTab, gotoTab, hasEnded, moveTab, openNewTab, reconnectTab } from "./lib/connections";
+import { watchActivity } from "./lib/activity";
+import { askCloseTab, guardWindowClose, reopenClosed } from "./lib/closing";
 import { handleTransfer, uploadPaths } from "./lib/explorer";
+import { keepTerminalFocused, restoreFocus } from "./lib/focus";
 import { loadLocalShells } from "./lib/local";
+import { rememberTabs } from "./lib/restore";
 import { appShortcut, endedSessionAction } from "./lib/shortcuts";
-import { choosePanel, hasChosenTheme, patchTab, persist, useStore } from "./lib/store";
-import { focusTerminal, fontSizeStore, onTerminalSize, runsFullScreen, setTerminalTheme } from "./lib/terminals";
+import { choosePanel, patchTab, persist, systemTheme, useStore, type Panel } from "./lib/store";
+import { applySettings, focusTerminal, fontSizeStore, onTerminalSize, runsFullScreen } from "./lib/terminals";
+import { applyWindowColors } from "./lib/theme";
+import { roundCorners } from "./lib/window";
 import { initVault, isOpen, lockNow } from "./lib/vault";
 import { Dialogs } from "./components/Dialogs";
 import { FilesPanel } from "./components/FilesPanel";
+import { ImportDialog } from "./components/ImportDialog";
 import { LockScreen } from "./components/LockScreen";
 import { Rail } from "./components/Rail";
-import { SecurityDialog } from "./components/SecurityDialog";
 import { SessionDialog } from "./components/SessionDialog";
 import { SessionsPanel } from "./components/SessionsPanel";
+import { SettingsPanel } from "./components/SettingsPanel";
+import { ShortcutsPanel } from "./components/ShortcutsPanel";
+import { SnippetDialog } from "./components/SnippetDialog";
+import { SnippetsPanel } from "./components/SnippetsPanel";
 import { StatusBar } from "./components/StatusBar";
 import { TabBar } from "./components/TabBar";
 import { TerminalStack } from "./components/TerminalView";
 import { Toasts } from "./components/Toasts";
 import { Welcome } from "./components/Welcome";
+
+const PANELS: Record<Panel, ReactNode> = {
+  sessions: <SessionsPanel />,
+  files: <FilesPanel />,
+  snippets: <SnippetsPanel />,
+  shortcuts: <ShortcutsPanel />,
+  settings: <SettingsPanel />,
+};
 
 export function App() {
   const hasTabs = useStore((s) => s.tabs.length > 0);
@@ -31,9 +49,11 @@ export function App() {
   const sidebarOpen = useStore((s) => s.sidebarOpen);
   const sidebarWidth = useStore((s) => s.sidebarWidth);
   const theme = useStore((s) => s.theme);
+  const settings = useStore((s) => s.settings);
   const editing = useStore((s) => s.sessionEditor !== null);
+  const editingSnippet = useStore((s) => s.snippetEditor !== null);
+  const importing = useStore((s) => s.importOpen);
   const vault = useStore((s) => s.vault);
-  const securityOpen = useStore((s) => s.securityOpen);
   const autoLock = useStore((s) => s.autoLockMinutes);
   const open = isOpen(vault);
   const [dropping, setDropping] = useState(false);
@@ -59,11 +79,19 @@ export function App() {
     };
   }, [autoLock, vault?.mode, vault?.state]);
 
-  // Theme.
-  useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-    setTerminalTheme(theme);
-  }, [theme]);
+  // Before the first paint, so the window never shows other colours.
+  useLayoutEffect(() => applyWindowColors(settings.palette, theme), [settings.palette, theme]);
+  useEffect(() => applySettings(settings, theme), [settings, theme]);
+
+  useEffect(() => watchActivity(), []);
+  useEffect(() => guardWindowClose(), []);
+  useEffect(() => rememberTabs(), []);
+
+  // Keep the keyboard in the terminal, also when a panel that had it goes away.
+  useEffect(() => keepTerminalFocused(), []);
+  useEffect(() => restoreFocus(), [panel, sidebarOpen, open]);
+
+  useEffect(() => roundCorners(), []);
 
   // The window starts hidden so there is no blank flash. Show it now that it's drawn.
   useEffect(() => {
@@ -72,12 +100,12 @@ export function App() {
       .catch(() => {});
   }, []);
 
-  // Until the user picks a theme with the switch, follow the OS setting.
+  // Follow the system between light and dark, unless the user picked one.
   useEffect(() => {
     const query = window.matchMedia?.("(prefers-color-scheme: light)");
     if (!query) return;
     const onChange = () => {
-      if (!hasChosenTheme()) useStore.setState({ theme: query.matches ? "light" : "dark" });
+      if (useStore.getState().themeChoice === "system") useStore.setState({ theme: systemTheme() });
     };
     query.addEventListener("change", onChange);
     return () => query.removeEventListener("change", onChange);
@@ -131,20 +159,23 @@ export function App() {
       if (document.querySelector(".modal") || !isOpen(useStore.getState().vault)) return;
       const state = useStore.getState();
 
-      // A finished or failed session: R reconnects, Enter closes the tab.
-      const active = state.tabs.find((t) => t.id === state.activeTabId);
-      if (active && (active.status === "closed" || active.status === "error")) {
+      // A finished or failed session: R reconnects, Enter closes the tab. While SanTerm
+      // is getting the connection back, those keys were likely meant for the shell.
+      const active = state.newTab === "active" ? undefined : state.tabs.find((t) => t.id === state.activeTabId);
+      if (active && hasEnded(active) && !active.retry) {
         const ended = endedSessionAction(e);
         if (ended) {
           e.preventDefault();
           e.stopPropagation();
-          return ended === "reconnect" ? reconnectTab(active.id) : closeTab(active.id);
+          return ended === "reconnect" ? reconnectTab(active.id) : void askCloseTab(active.id);
         }
       }
 
       const inTerminal = e.target instanceof HTMLElement && e.target.classList.contains("xterm-helper-textarea");
       const action = appShortcut(e, inTerminal && runsFullScreen(state.activeTabId));
       if (!action) return;
+      // In a text box these keys select words and redo.
+      if ((action.type === "move-tab" || action.type === "reopen-tab") && !inTerminal && (e.target as Element).closest?.("input, textarea")) return;
       e.preventDefault();
       e.stopPropagation();
       switch (action.type) {
@@ -152,13 +183,15 @@ export function App() {
           return cycleTab(1);
         case "prev-tab":
           return cycleTab(-1);
+        case "move-tab":
+          return moveTab(action.step);
         case "goto-tab":
           return gotoTab(action.index);
         case "new-session":
           return openNewTab();
         case "close-tab":
           if (state.newTab === "active") return closeNewTab();
-          return state.activeTabId ? closeTab(state.activeTabId) : undefined;
+          return state.activeTabId ? void askCloseTab(state.activeTabId) : undefined;
         case "search":
           if (state.newTab === "active") return;
           return state.activeTabId ? useStore.setState({ searchOpenFor: state.activeTabId }) : undefined;
@@ -178,6 +211,10 @@ export function App() {
             sidebarHiddenForSplit: false,
             sessionSearch: true,
           });
+        case "reopen-tab":
+          return reopenClosed();
+        case "tab-list":
+          return useStore.setState({ tabListOpen: !state.tabListOpen });
         case "zoom":
           return fontSizeStore.zoom(action.delta);
       }
@@ -223,7 +260,7 @@ export function App() {
         {sidebarOpen && (
           <>
             <aside className="sidebar" style={{ width: sidebarWidth }}>
-              {panel === "sessions" ? <SessionsPanel /> : <FilesPanel />}
+              {PANELS[panel]}
             </aside>
             <div className="resizer" role="separator" aria-orientation="vertical" onPointerDown={startResize} />
           </>
@@ -241,6 +278,8 @@ export function App() {
       <StatusBar />
 
       {editing && open && <SessionDialog />}
+      {editingSnippet && open && <SnippetDialog />}
+      {importing && open && <ImportDialog />}
       {dropping && (
         <div className="dropzone" aria-hidden>
           <Upload size={28} />
@@ -249,7 +288,6 @@ export function App() {
       )}
     </div>
     {!open && <LockScreen />}
-    {securityOpen && open && <SecurityDialog />}
     <Dialogs />
     <Toasts />
     </>

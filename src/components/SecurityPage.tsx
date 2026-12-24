@@ -1,5 +1,5 @@
-import { useState, type FormEvent } from "react";
-import { KeyRound, LockKeyhole, ShieldAlert, ShieldCheck } from "lucide-react";
+import { useState, type FormEvent, type ReactNode } from "react";
+import { LockKeyhole, ShieldAlert, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { toast } from "../lib/dialogs";
 import { errorText } from "../lib/format";
@@ -7,69 +7,55 @@ import { persist, useStore } from "../lib/store";
 import { useFieldError } from "../lib/useFieldError";
 import { applyVault, lockNow } from "../lib/vault";
 import { MIN_PASSWORD, passwordProblem } from "./LockScreen";
-import { Modal } from "./Modal";
 
 const AUTO_LOCK_CHOICES = [0, 5, 15, 30, 60];
 
-export function SecurityDialog() {
+/** How the saved data is protected: a page of the Settings panel. */
+export function SecurityPage() {
   const vault = useStore((s) => s.vault)!;
   const autoLock = useStore((s) => s.autoLockMinutes);
-  const close = () => useStore.setState({ securityOpen: false });
+  const [open, setOpen] = useState<"change" | "remove" | null>(null);
 
   const password = vault.mode === "password";
   const memory = vault.state === "memory";
 
   return (
-    <Modal
-      title="Security"
-      onClose={close}
-      width={460}
-      footer={
-        <button className="btn" onClick={close} data-autofocus>
-          Done
-        </button>
-      }
-    >
-      <div className="stack">
-        {memory ? (
-          <Status icon={<ShieldAlert size={18} />} warn title="Nothing is being saved">
-            Sessions, passwords and trusted servers are kept in memory only and disappear when SanTerm closes. Choose a master
-            password to start saving them, encrypted.
-          </Status>
-        ) : password ? (
-          <Status icon={<LockKeyhole size={18} />} title="Protected by your master password">
-            Everything SanTerm saves is encrypted, and the key is locked behind your password. Nothing on this computer can open
-            it without the password, not even another program running as you.
-          </Status>
-        ) : (
-          <Status icon={<ShieldCheck size={18} />} title="Protected by your system keychain">
-            Everything SanTerm saves is encrypted, and the key is kept in your operating system's keychain. Someone who copies the
-            files can't read them. Adding a master password also protects against anyone who can use your signed-in account.
-          </Status>
-        )}
+    <>
+      {memory ? (
+        <Status icon={<ShieldAlert size={18} />} warn title="Nothing is being saved">
+          Sessions, passwords and trusted servers are kept in memory only and disappear when SanTerm closes. Choose a master password
+          to start saving them, encrypted.
+        </Status>
+      ) : password ? (
+        <Status icon={<LockKeyhole size={18} />} title="Protected by your master password">
+          Everything SanTerm saves is encrypted, and the key is locked behind your password. Nothing on this computer can open it
+          without the password, not even another program running as you.
+        </Status>
+      ) : (
+        <Status icon={<ShieldCheck size={18} />} title="Protected by your system keychain">
+          Everything SanTerm saves is encrypted, and the key is kept in your operating system's keychain. Someone who copies the files
+          can't read them. Adding a master password also protects against anyone who can use your signed-in account.
+        </Status>
+      )}
 
-        {!password && (
-          <Section title="Add a master password" hint={`At least ${MIN_PASSWORD} characters. Three or four unrelated words work well.`}>
-            <PasswordForm
-              askCurrent={false}
-              submitLabel="Add password"
-              onSubmit={async (_current, next) => {
-                applyVault(await api.vault.setPassword(next));
-                toast("success", "Master password added. SanTerm will ask for it when it starts.");
-              }}
-            />
-          </Section>
-        )}
+      {!password && (
+        <Section title="Add a master password" hint={`At least ${MIN_PASSWORD} characters. Three or four unrelated words work well.`}>
+          <PasswordForm
+            askCurrent={false}
+            submitLabel="Add password"
+            onSubmit={async (_current, next) => {
+              applyVault(await api.vault.setPassword(next));
+              toast("success", "Master password added. SanTerm will ask for it when it starts.");
+            }}
+          />
+        </Section>
+      )}
 
-        {password && vault.state === "ready" && (
-          <>
-            <Section title="Lock now" hint="Hides your saved sessions until the password is entered. Open sessions keep running.">
-              <button className="btn" onClick={() => void lockNow()}>
-                <LockKeyhole size={14} /> Lock SanTerm
-              </button>
-            </Section>
-
-            <Section title="Lock when idle" hint="Locks after no keys or clicks for this long.">
+      {password && vault.state === "ready" && (
+        <>
+          <Section title="Lock" hint="Hides your saved sessions until the password is entered. Open sessions keep running.">
+            <label className="setting">
+              <span className="setting-text">When idle</span>
               <select
                 className="input"
                 aria-label="Lock when idle"
@@ -86,55 +72,69 @@ export function SecurityDialog() {
                   </option>
                 ))}
               </select>
-            </Section>
+            </label>
+            <button className="btn small" onClick={() => void lockNow()}>
+              Lock now
+            </button>
+          </Section>
 
-            <Section title="Change password" hint="This also replaces the encryption key.">
-              <PasswordForm
-                askCurrent
-                submitLabel="Change password"
-                onSubmit={async (current, next) => {
-                  applyVault(await api.vault.setPassword(next, current));
-                  toast("success", "Master password changed.");
-                }}
-              />
-            </Section>
-
-            <Section
-              title="Remove master password"
-              hint={
-                vault.keychainAvailable
-                  ? "SanTerm will open without asking. Your data stays encrypted, with the key held by your system keychain."
-                  : "SanTerm will open without asking. Your data stays encrypted, with the key held by your system keychain, so the keychain must be running and unlocked."
-              }
-            >
-              <CurrentPasswordForm
-                submitLabel="Remove password"
-                onSubmit={async (current) => {
-                  applyVault(await api.vault.removePassword(current));
-                  toast("success", "Master password removed. The system keychain protects your data now.");
-                }}
-              />
-            </Section>
-          </>
-        )}
-      </div>
-    </Modal>
+          <Section title="Master password">
+            <div className="row tight">
+              <button className="btn small" aria-expanded={open === "change"} onClick={() => setOpen(open === "change" ? null : "change")}>
+                Change…
+              </button>
+              <button className="btn small" aria-expanded={open === "remove"} onClick={() => setOpen(open === "remove" ? null : "remove")}>
+                Remove…
+              </button>
+            </div>
+            {open === "change" && (
+              <>
+                <p className="faint small">This also replaces the encryption key.</p>
+                <PasswordForm
+                  askCurrent
+                  submitLabel="Change password"
+                  onSubmit={async (current, next) => {
+                    applyVault(await api.vault.setPassword(next, current));
+                    toast("success", "Master password changed.");
+                    setOpen(null);
+                  }}
+                />
+              </>
+            )}
+            {open === "remove" && (
+              <>
+                <p className="faint small">
+                  SanTerm will open without asking. Your data stays encrypted, with the key held by your system keychain
+                  {vault.keychainAvailable ? "." : ", so the keychain must be running and unlocked."}
+                </p>
+                <CurrentPasswordForm
+                  submitLabel="Remove password"
+                  onSubmit={async (current) => {
+                    applyVault(await api.vault.removePassword(current));
+                    toast("success", "Master password removed. The system keychain protects your data now.");
+                  }}
+                />
+              </>
+            )}
+          </Section>
+        </>
+      )}
+    </>
   );
 }
 
-function Status({ icon, title, warn, children }: { icon: React.ReactNode; title: string; warn?: boolean; children: React.ReactNode }) {
+function Status({ icon, title, warn, children }: { icon: ReactNode; title: string; warn?: boolean; children: ReactNode }) {
   return (
     <div className={`sec-status${warn ? " warn" : ""}`}>
-      <span className="sec-icon">{icon}</span>
-      <div>
-        <strong>{title}</strong>
-        <p className="muted small">{children}</p>
-      </div>
+      <strong>
+        {icon} {title}
+      </strong>
+      <p className="muted small">{children}</p>
     </div>
   );
 }
 
-function Section({ title, hint, children }: { title: string; hint?: string; children: React.ReactNode }) {
+function Section({ title, hint, children }: { title: string; hint?: string; children: ReactNode }) {
   return (
     <section className="sec-section">
       <h3>{title}</h3>
@@ -219,8 +219,8 @@ function PasswordForm({
           {error}
         </p>
       )}
-      <button className="btn primary" type="submit" disabled={busy || !next}>
-        <KeyRound size={14} /> {busy ? "Working…" : submitLabel}
+      <button className="btn small primary" type="submit" disabled={busy || !next}>
+        {busy ? "Working…" : submitLabel}
       </button>
     </form>
   );
@@ -262,7 +262,7 @@ function CurrentPasswordForm({ submitLabel, onSubmit }: { submitLabel: string; o
           {error}
         </p>
       )}
-      <button className="btn" type="submit" disabled={busy || !current}>
+      <button className="btn small danger" type="submit" disabled={busy || !current}>
         {busy ? "Working…" : submitLabel}
       </button>
     </form>

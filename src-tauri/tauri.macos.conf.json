@@ -15,7 +15,7 @@
         "trafficLightPosition": { "x": 14, "y": 12 },
         "dragDropEnabled": true,
         "visible": false,
-        "backgroundColor": "#0e1218"
+        "backgroundColor": "#1e1e1e"
       }
     ]
   }

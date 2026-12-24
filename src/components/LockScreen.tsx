@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { Loader2, LockKeyhole, ShieldAlert, ShieldCheck } from "lucide-react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
+import { Loader2 } from "lucide-react";
 import { api } from "../lib/api";
 import { confirmAction } from "../lib/dialogs";
 import { errorText } from "../lib/format";
@@ -61,35 +61,24 @@ export function LockScreen() {
         }}
       >
         <div className="lock-stack">
-          <img className="lock-logo" src={logo} alt="" width={64} height={64} draggable={false} />
-          <div className="lock-card">
-            {(vault === null || vault.state === "opening") && <Opening />}
-            {vault?.state === "locked" && <Unlock />}
-            {vault?.state === "setup" && <Setup why={vault.message} />}
-            {vault?.state === "broken" && <Broken message={vault.message} />}
-          </div>
+          <img className="lock-logo" src={logo} alt="" width={56} height={56} draggable={false} />
+          {(vault === null || vault.state === "opening") && <Opening />}
+          {vault?.state === "locked" && <Unlock />}
+          {vault?.state === "setup" && <Setup why={vault.message} />}
+          {vault?.state === "broken" && <Broken message={vault.message} />}
         </div>
       </div>
     </div>
   );
 }
 
-function Card({ icon, title, children }: { icon: ReactNode; title: string; children: ReactNode }) {
-  return (
-    <>
-      <div className="lock-icon">{icon}</div>
-      <h1>{title}</h1>
-      {children}
-    </>
-  );
-}
-
 function Opening() {
   return (
-    <Card icon={<Loader2 size={26} className="spin" />} title="Opening SanTerm">
-      <p className="muted">Opening your saved data…</p>
+    <>
+      <h1>Opening SanTerm</h1>
+      <Loader2 size={18} className="spin" />
       <p className="faint small">If your system keychain asks to be unlocked, unlock it. SanTerm stops waiting after a few seconds.</p>
-    </Card>
+    </>
   );
 }
 
@@ -114,7 +103,8 @@ function Unlock() {
   }
 
   return (
-    <Card icon={<LockKeyhole size={26} />} title="SanTerm is locked">
+    <>
+      <h1>SanTerm is locked</h1>
       <p className="muted">Enter your master password to open your saved sessions.</p>
       <form className="lock-form" onSubmit={submit}>
         <input
@@ -139,7 +129,7 @@ function Unlock() {
           {busy ? "Unlocking…" : "Unlock"}
         </button>
       </form>
-    </Card>
+    </>
   );
 }
 
@@ -192,7 +182,8 @@ function Setup({ why }: { why?: string }) {
   }
 
   return (
-    <Card icon={<ShieldCheck size={26} />} title="Protect your saved sessions">
+    <>
+      <h1>Protect your saved sessions</h1>
       <p className="muted">
         SanTerm encrypts everything it saves: sessions, passwords and trusted servers. Your system keychain isn't available here, so
         choose a master password. You'll enter it each time SanTerm starts.
@@ -237,7 +228,7 @@ function Setup({ why }: { why?: string }) {
           Try the keychain again
         </button>
       </form>
-    </Card>
+    </>
   );
 }
 
@@ -269,7 +260,8 @@ function Broken({ message }: { message?: string }) {
   }
 
   return (
-    <Card icon={<ShieldAlert size={26} />} title="Your saved data can't be opened">
+    <>
+      <h1>Your saved data can't be opened</h1>
       <p className="muted">{message ?? "The saved-data file couldn't be read."}</p>
       {error && (
         <p className="error-text small" role="alert">
@@ -287,6 +279,6 @@ function Broken({ message }: { message?: string }) {
           Continue without saving
         </button>
       </div>
-    </Card>
+    </>
   );
 }

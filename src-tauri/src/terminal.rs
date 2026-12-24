@@ -90,6 +90,14 @@ impl Conn {
         }
     }
 
+    /// Whether a program is running in the shell, where that can be told.
+    pub fn busy(&self) -> Option<bool> {
+        match &self.kind {
+            Kind::Local { disk: Disk::Host, pid, .. } => local::is_busy((*pid)?),
+            _ => None,
+        }
+    }
+
     pub async fn sftp(&self) -> Result<Arc<SftpSession>> {
         match self.link() {
             Some(link) => link.sftp().await,

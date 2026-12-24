@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { restoreFocus } from "../lib/focus";
 
 export interface MenuItem {
   label?: string;
@@ -44,6 +45,7 @@ function Menu({ x, y, items, onClose }: OpenMenu & { onClose: () => void }) {
       const now = document.activeElement;
       const lost = !now || now === document.body || ref.current?.contains(now);
       if (lost && previous?.isConnected) previous.focus();
+      restoreFocus();
     };
   }, []);
 
@@ -65,6 +67,7 @@ function Menu({ x, y, items, onClose }: OpenMenu & { onClose: () => void }) {
     };
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
+        e.preventDefault(); // or the terminal gets it too, once it has the focus again
         e.stopPropagation();
         onClose();
       }

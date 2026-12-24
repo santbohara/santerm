@@ -1,11 +1,9 @@
 import { useState, type FormEvent } from "react";
-import { Plug, Plus, SquareTerminal, X } from "lucide-react";
+import { Plus, SquareTerminal, X } from "lucide-react";
 import { openConnection, openRecent, openSession, openShell } from "../lib/connections";
 import { parseTarget, timeAgo } from "../lib/format";
 import { targetLabel } from "../lib/local";
 import { clearRecents, forgetRecent, useVisibleRecents } from "../lib/recents";
-import { isMac } from "../lib/platform";
-import { SHORTCUT_HELP } from "../lib/shortcuts";
 import { useStore } from "../lib/store";
 import type { AuthMethod } from "../lib/types";
 
@@ -16,9 +14,8 @@ const AUTH: { value: AuthMethod; label: string }[] = [
 ];
 
 export function Welcome() {
-  const sessions = useStore((s) => s.sessions);
-  const recents = useVisibleRecents();
-  const shells = useStore((s) => s.localShells);
+  // The Sessions panel has the same lists, so they aren't shown twice.
+  const listed = useStore((s) => s.sidebarOpen && s.panel === "sessions");
   const [input, setInput] = useState("");
   const [port, setPort] = useState("22");
   const [auth, setAuth] = useState<AuthMethod>("password");
@@ -52,7 +49,7 @@ export function Welcome() {
         <form onSubmit={submit} className="quick" noValidate>
           <div className={`prompt${error ? " invalid" : ""}`}>
             <span className="prompt-glyph" aria-hidden>
-              ❯ ssh
+              ssh
             </span>
             <input
               autoFocus
@@ -107,116 +104,106 @@ export function Welcome() {
           </div>
         </form>
 
-        {shells.length > 0 && (
-          <section className="welcome-sessions">
-            <header>
-              <h2>This computer</h2>
-            </header>
-            <ul className="shell-list">
-              {shells.map((s) => (
-                <li key={s.id}>
-                  <button className="session-card" onClick={() => openShell(s)}>
-                    <SquareTerminal size={15} className="shell-ico" />
-                    <span className="session-name">{s.name}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        <section className="welcome-sessions">
-          <header>
-            <h2>Saved sessions</h2>
-            <button className="btn small" onClick={() => useStore.setState({ sessionEditor: {} })}>
-              <Plus size={14} /> New session
-            </button>
-          </header>
-          {sessions.length === 0 ? (
-            <p className="muted">Save a server once and connect with a double-click next time.</p>
-          ) : (
-            <ul>
-              {[...sessions]
-                .sort((a, b) => a.name.localeCompare(b.name))
-                .slice(0, 8)
-                .map((s) => (
-                  <li key={s.id}>
-                    <button className="session-card" onClick={() => openSession(s)}>
-                      <span className="dot" style={{ background: s.color ?? "var(--faint)" }} />
-                      <span className="session-text">
-                        <span className="session-name">{s.name}</span>
-                        <span className="session-host">{targetLabel(s)}</span>
-                      </span>
-                      {s.split && (
-                        <span className="pane-count" title={`Opens in ${s.split} panes`}>
-                          {s.split}
-                        </span>
-                      )}
-                      <Plug size={15} className="go" />
-                    </button>
-                  </li>
-                ))}
-            </ul>
-          )}
-        </section>
-
-        {recents.length > 0 && (
-          <section className="welcome-sessions">
-            <header>
-              <h2>Recent connections</h2>
-              <button className="link-btn" onClick={() => void clearRecents()}>
-                Clear
-              </button>
-            </header>
-            <ul>
-              {recents.slice(0, 6).map((r) => (
-                <li key={r.id} className="recent-item">
-                  <button className="session-card" onClick={() => openRecent(r)}>
-                    <span className="dot" style={{ background: "var(--faint)" }} />
-                    <span className="session-text">
-                      <span className="session-name">
-                        {r.username}@{r.host}
-                      </span>
-                      <span className="session-host">
-                        {r.port !== 22 && `port ${r.port} · `}
-                        {timeAgo(r.lastUsed)}
-                      </span>
-                    </span>
-                    <Plug size={15} className="go" />
-                  </button>
-                  <button
-                    className="icon-btn forget"
-                    title="Remove from recent"
-                    aria-label={`Remove ${r.id} from recent`}
-                    onClick={() => void forgetRecent(r.id)}
-                  >
-                    <X size={14} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-
-        <section className="welcome-sessions">
-          <header>
-            <h2>Shortcuts</h2>
-          </header>
-          <dl className="shortcut-list">
-            {SHORTCUT_HELP.map(({ action, keys }) => (
-              <div key={action}>
-                <dt>{action}</dt>
-                <dd>
-                  {keys.map((k) => (
-                    <kbd key={k}>{k}</kbd>
-                  ))}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          {!isMac && <p className="hint">In full-screen programs such as tmux, vim or nano, Ctrl+B and Ctrl+S go to the program.</p>}
-        </section>
+        {!listed && <Lists />}
       </div>
     </div>
+  );
+}
+
+function Lists() {
+  const sessions = useStore((s) => s.sessions);
+  const recents = useVisibleRecents();
+  const shells = useStore((s) => s.localShells);
+  return (
+    <>
+      {shells.length > 0 && (
+        <section className="welcome-sessions">
+          <header>
+            <h2>This computer</h2>
+          </header>
+          <ul className="shell-list">
+            {shells.map((s) => (
+              <li key={s.id}>
+                <button className="session-card" onClick={() => openShell(s)}>
+                  <SquareTerminal size={15} className="shell-ico" />
+                  <span className="session-name">{s.name}</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      <section className="welcome-sessions">
+        <header>
+          <h2>Saved sessions</h2>
+          <button className="btn small" onClick={() => useStore.setState({ sessionEditor: {} })}>
+            <Plus size={14} /> New session
+          </button>
+        </header>
+        {sessions.length === 0 ? (
+          <p className="muted">Save a server once and connect with a double-click next time.</p>
+        ) : (
+          <ul>
+            {[...sessions]
+              .sort((a, b) => a.name.localeCompare(b.name))
+              .slice(0, 8)
+              .map((s) => (
+                <li key={s.id}>
+                  <button className="session-card" onClick={() => openSession(s)}>
+                    <span className="dot" style={{ background: s.color ?? "var(--faint)" }} />
+                    <span className="session-text">
+                      <span className="session-name">{s.name}</span>
+                      <span className="session-host">{targetLabel(s)}</span>
+                    </span>
+                    {s.split && (
+                      <span className="pane-count" title={`Opens in ${s.split} panes`}>
+                        {s.split}
+                      </span>
+                    )}
+                  </button>
+                </li>
+              ))}
+          </ul>
+        )}
+      </section>
+
+      {recents.length > 0 && (
+        <section className="welcome-sessions">
+          <header>
+            <h2>Recent connections</h2>
+            <button className="link-btn" onClick={() => void clearRecents()}>
+              Clear
+            </button>
+          </header>
+          <ul>
+            {recents.slice(0, 6).map((r) => (
+              <li key={r.id} className="recent-item">
+                <button className="session-card" onClick={() => openRecent(r)}>
+                  <span className="dot" style={{ background: "var(--faint)" }} />
+                  <span className="session-text">
+                    <span className="session-name">
+                      {r.username}@{r.host}
+                    </span>
+                    <span className="session-host">
+                      {r.port !== 22 && `port ${r.port} · `}
+                      {timeAgo(r.lastUsed)}
+                    </span>
+                  </span>
+                </button>
+                <button
+                  className="icon-btn forget"
+                  title="Remove from recent"
+                  aria-label={`Remove ${r.id} from recent`}
+                  onClick={() => void forgetRecent(r.id)}
+                >
+                  <X size={14} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </>
   );
 }

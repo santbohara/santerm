@@ -456,6 +456,10 @@ async fn open_channel(link: &SshLink, shell: &ShellRequest) -> Result<russh::Cha
     Ok(channel)
 }
 
+/// Why a shell ended when nobody ended it. The UI reconnects on exactly this text
+/// (`CONNECTION_LOST` in src/lib/connections.ts).
+const LOST: &str = "Connection lost.";
+
 /// Pumps bytes between the SSH channel and the UI until either side ends.
 /// Returns why it ended: `None` for a normal logout.
 async fn run_shell(
@@ -503,14 +507,14 @@ async fn run_shell(
                 Some(ChannelMsg::Eof) | Some(ChannelMsg::Close) => break,
                 Some(_) => {}
                 None => {
-                    reason = Some("Connection lost.".into());
+                    reason = Some(LOST.into());
                     break;
                 }
             },
             cmd = rx.recv() => match cmd {
                 Some(ShellCmd::Write(bytes)) => {
                     if channel.data(&bytes[..]).await.is_err() {
-                        reason = Some("Connection lost.".into());
+                        reason = Some(LOST.into());
                         break;
                     }
                 }

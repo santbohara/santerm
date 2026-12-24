@@ -1,4 +1,6 @@
 import { isMac } from "./platform";
+import type { Settings } from "./settings";
+import type { Panel } from "./store";
 
 export type AppAction =
   | { type: "next-tab" }
@@ -8,8 +10,11 @@ export type AppAction =
   | { type: "close-tab" }
   | { type: "search" }
   | { type: "toggle-sidebar" }
-  | { type: "toggle-panel"; panel: "sessions" | "files" }
+  | { type: "toggle-panel"; panel: Panel }
   | { type: "search-sessions" }
+  | { type: "tab-list" }
+  | { type: "reopen-tab" }
+  | { type: "move-tab"; step: -1 | 1 }
   | { type: "zoom"; delta: -1 | 0 | 1 };
 
 /**
@@ -17,8 +22,8 @@ export type AppAction =
  * terminal. On Windows and Linux app shortcuts use Ctrl+Shift so they don't
  * collide with shell keys (Ctrl+W, ...); on macOS they use Cmd.
  *
- * Ctrl+B and Ctrl+S, for the two panels, are the exceptions. tmux, vim and nano
- * need those keys, so pass `fullScreen` when the key is headed for a terminal
+ * Ctrl+B and Ctrl+S, for the two panels, and Ctrl+, for the settings are the
+ * exceptions. tmux, vim and nano may need those keys, so pass `fullScreen` when the key is headed for a terminal
  * running such a program, and it keeps them.
  */
 export function appShortcut(e: KeyboardEvent, fullScreen = false): AppAction | null {
@@ -30,6 +35,12 @@ export function appShortcut(e: KeyboardEvent, fullScreen = false): AppAction | n
   if (command) {
     const letter = key.toLowerCase();
     if (letter === "s" && e.shiftKey) return { type: "search-sessions" };
+    // Without Shift, shells use these to jump a word at a time.
+    if (e.shiftKey && key === "ArrowLeft") return { type: "move-tab", step: -1 };
+    if (e.shiftKey && key === "ArrowRight") return { type: "move-tab", step: 1 };
+    if (letter === (isMac ? "t" : "z") && e.shiftKey) return { type: "reopen-tab" };
+    if (letter === "a" && e.shiftKey) return { type: "tab-list" };
+    if (letter === "," && !e.shiftKey && (isMac || !fullScreen)) return { type: "toggle-panel", panel: "settings" };
     if (!e.shiftKey && (letter === "b" || letter === "s") && (isMac || !fullScreen)) {
       return { type: "toggle-panel", panel: letter === "b" ? "files" : "sessions" };
     }
@@ -67,24 +78,58 @@ export function appShortcut(e: KeyboardEvent, fullScreen = false): AppAction | n
 
 const combo = (windowsAndLinux: string, mac: string) => (isMac ? mac : windowsAndLinux);
 
-/** What the New tab page lists. Keep it in step with `appShortcut` below and above. */
-export const SHORTCUT_HELP: { action: string; keys: string[] }[] = [
-  { action: "New tab", keys: [combo("Ctrl+Shift+T", "⌘T")] },
-  { action: "Close tab or pane", keys: [combo("Ctrl+Shift+W", "⌘W")] },
-  { action: "Next / previous tab", keys: ["Ctrl+Tab", "Ctrl+Shift+Tab"] },
-  ...(isMac ? [{ action: "Go to tab", keys: ["⌘1 – ⌘9"] }] : []),
-  { action: "Sessions panel", keys: [combo("Ctrl+S", "⌘S")] },
-  { action: "Files panel", keys: [combo("Ctrl+B", "⌘B")] },
-  { action: "Search sessions", keys: [combo("Ctrl+Shift+S", "⌘⇧S")] },
-  { action: "Show or hide sidebar", keys: [combo("Ctrl+Shift+B", "⌘⇧B")] },
-  { action: "Find in terminal", keys: [combo("Ctrl+Shift+F", "⌘F")] },
-  { action: "Copy", keys: ["Select text", combo("Ctrl+Shift+C", "⌘C")] },
-  { action: "Paste", keys: ["Right-click", combo("Ctrl+Shift+V", "⌘V")] },
-  { action: "Terminal menu", keys: ["Shift+Right-click"] },
-  { action: "Text bigger / smaller", keys: [combo("Ctrl+=", "⌘="), combo("Ctrl+-", "⌘-")] },
-  { action: "Normal text size", keys: [combo("Ctrl+0", "⌘0")] },
-  { action: "Reconnect an ended session", keys: ["R"] },
-  { action: "Close an ended session", keys: ["Enter"] },
+interface ShortcutGroup {
+  title: string;
+  items: { action: string; keys: string[] }[];
+}
+
+/** What the Shortcuts panel lists. Keep it in step with `appShortcut` above. */
+export const shortcutHelp = ({ copyOnSelect, rightClick }: Settings): ShortcutGroup[] => [
+  {
+    title: "Tabs",
+    items: [
+      { action: "New tab", keys: [combo("Ctrl+Shift+T", "⌘T")] },
+      { action: "Close tab or pane", keys: [combo("Ctrl+Shift+W", "⌘W")] },
+      { action: "Reopen closed tab", keys: [combo("Ctrl+Shift+Z", "⌘⇧T")] },
+      { action: "Rename tab", keys: ["Double-click"] },
+      { action: "Next tab", keys: ["Ctrl+Tab"] },
+      { action: "Previous tab", keys: ["Ctrl+Shift+Tab"] },
+      ...(isMac ? [{ action: "Go to tab", keys: ["⌘1 – ⌘9"] }] : []),
+      { action: "Move tab left", keys: [combo("Ctrl+Shift+←", "⌘⇧←")] },
+      { action: "Move tab right", keys: [combo("Ctrl+Shift+→", "⌘⇧→")] },
+      { action: "List open tabs", keys: [combo("Ctrl+Shift+A", "⌘⇧A")] },
+    ],
+  },
+  {
+    title: "Sidebar",
+    items: [
+      { action: "Sessions", keys: [combo("Ctrl+S", "⌘S")] },
+      { action: "Files", keys: [combo("Ctrl+B", "⌘B")] },
+      { action: "Settings", keys: [combo("Ctrl+,", "⌘,")] },
+      { action: "Search sessions", keys: [combo("Ctrl+Shift+S", "⌘⇧S")] },
+      { action: "Show or hide", keys: [combo("Ctrl+Shift+B", "⌘⇧B")] },
+    ],
+  },
+  {
+    title: "Terminal",
+    items: [
+      { action: "Copy", keys: [...(copyOnSelect ? ["Select text"] : []), combo("Ctrl+Shift+C", "⌘C")] },
+      { action: "Paste", keys: [...(rightClick === "paste" ? ["Right-click"] : []), combo("Ctrl+Shift+V", "⌘V")] },
+      { action: "Menu", keys: [rightClick === "paste" ? "Shift+Right-click" : "Right-click"] },
+      { action: "Find", keys: [combo("Ctrl+Shift+F", "⌘F")] },
+      { action: "Delete a word", keys: [combo("Ctrl+Backspace", "⌥⌫")] },
+      { action: "Bigger text", keys: [combo("Ctrl+=", "⌘=")] },
+      { action: "Smaller text", keys: [combo("Ctrl+-", "⌘-")] },
+      { action: "Normal text size", keys: [combo("Ctrl+0", "⌘0")] },
+    ],
+  },
+  {
+    title: "Ended session",
+    items: [
+      { action: "Reconnect", keys: ["R"] },
+      { action: "Close", keys: ["Enter"] },
+    ],
+  },
 ];
 
 /**

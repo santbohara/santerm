@@ -27,7 +27,8 @@ onTerminalCwd((id, path) => {
   if (changed && useStore.getState().followTerminal) void loadDir(id, path);
 });
 
-function knownFolder(id: string): string | undefined {
+/** The folder a pane's shell last reported, if it reports them at all. */
+export function knownFolder(id: string): string | undefined {
   const tab = getTab(id);
   const r = reported.get(id);
   return tab && r && r.generation === tab.generation ? r.path : undefined;

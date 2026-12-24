@@ -1,6 +1,7 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 import type {
+  ConfigHost,
   ConnectRequest,
   ConnectResult,
   ConnectTarget,
@@ -9,9 +10,11 @@ import type {
   LocalOpenRequest,
   LocalShells,
   Recent,
+  SavedTab,
   SessionInput,
   SessionView,
   ShellRequest,
+  Snippet,
   TransferEvent,
   VaultInfo,
 } from "./types";
@@ -57,6 +60,19 @@ export const api = {
     list: () => invoke<SessionView[]>("sessions_list"),
     save: (input: SessionInput) => invoke<SessionView>("session_save", { input }),
     remove: (id: string) => invoke<void>("session_delete", { id }),
+    /** The servers in `~/.ssh/config`. Nothing is saved yet. */
+    fromSshConfig: () => invoke<ConfigHost[]>("ssh_config_hosts"),
+  },
+  snippets: {
+    list: () => invoke<Snippet[]>("snippets_list"),
+    /** Adds it, or replaces the one with its id; resolves to the updated list. */
+    save: (snippet: Snippet) => invoke<Snippet[]>("snippet_save", { snippet }),
+    remove: (id: string) => invoke<Snippet[]>("snippet_delete", { id }),
+  },
+  /** The tabs to open again at the next start. */
+  tabs: {
+    list: () => invoke<SavedTab[]>("tabs_list"),
+    save: (tabs: SavedTab[]) => invoke<void>("tabs_save", { tabs }),
   },
 
   ssh: {
@@ -92,6 +108,10 @@ export const api = {
       invoke<void>("terminal_resize", { connId, cols, rows }),
     close: (connId: string) => invoke<void>("terminal_close", { connId }),
     folder: (connId: string) => invoke<string | null>("terminal_folder", { connId }),
+    /** Whether a program is running in it. `null` if that can't be told. */
+    busy: (connId: string) => invoke<boolean | null>("terminal_busy", { connId }),
+    /** Asks where to save `text`. False if the user cancelled. */
+    saveText: (name: string, text: string) => invoke<boolean>("text_save", { name, text }),
   },
 
   sftp: {

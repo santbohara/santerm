@@ -9,14 +9,15 @@ import type { VaultInfo } from "./types";
 export const isOpen = (v: VaultInfo | null): boolean => v?.state === "ready" || v?.state === "memory";
 
 async function loadData() {
-  const [sessions, recents] = await Promise.all([
+  const [sessions, recents, snippets] = await Promise.all([
     api.sessions.list().catch((e) => {
       toast("error", `Couldn't load your saved sessions. ${errorText(e)}`);
       return [];
     }),
     api.recents.list().catch(() => []),
+    api.snippets.list().catch(() => []),
   ]);
-  useStore.setState({ sessions, recents });
+  useStore.setState({ sessions, recents, snippets, loaded: true });
 }
 
 /**
@@ -38,11 +39,15 @@ export function applyVault(info: VaultInfo) {
   useStore.setState({
     sessions: [],
     recents: [],
+    snippets: [],
+    closedTabs: [],
     sessionEditor: null,
+    snippetEditor: null,
+    importOpen: false,
     secretPrompt: null,
     confirm: null,
     textPrompt: null,
-    securityOpen: false,
+    tabListOpen: false,
     searchOpenFor: null,
   });
 }
