@@ -1,37 +1,35 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type WheelEvent } from "react";
-import { ChevronLeft, ChevronRight, LayoutGrid, Loader2, LockKeyhole, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type PointerEvent, type WheelEvent } from "react";
+import { ChevronLeft, ChevronRight, LayoutGrid, Plus, X } from "lucide-react";
+import { askCloseGroup, askCloseOthers, reopenClosed } from "../lib/closing";
 import {
   activateTab,
-  closeGroup,
   closeNewTab,
   duplicateTab,
   focusedPane,
   hasEnded,
   openNewTab,
+  placeTab,
   reconnectGroup,
   reconnectTab,
+  renameTab,
   splitTab,
 } from "../lib/connections";
 import { targetLabel } from "../lib/local";
 import { isMac } from "../lib/platform";
 import { units, unitStatus } from "../lib/split";
-import { useStore, type Tab } from "../lib/store";
-import { lockNow } from "../lib/vault";
+import { useStore } from "../lib/store";
+import { paletteStyle } from "../lib/theme";
 import { useContextMenu } from "./ContextMenu";
 import { splitItems } from "./splitMenu";
-import { ThemeSwitch } from "./ThemeSwitch";
+import { ActivityMark, StatusMark, TabList } from "./TabList";
 import { WindowControls } from "./WindowControls";
-
-function StatusMark({ status }: { status: Tab["status"] }) {
-  if (status === "connecting") return <Loader2 size={13} className="spin" aria-label="Connecting" />;
-  return <span className={`status-dot ${status}`} aria-label={status} />;
-}
 
 export function TabBar() {
   const tabs = useStore((s) => s.tabs);
   const activeTabId = useStore((s) => s.activeTabId);
+  const hasClosed = useStore((s) => s.closedTabs.length > 0);
   const newTab = useStore((s) => s.newTab);
-  const vault = useStore((s) => s.vault);
+  const theme = useStore((s) => s.theme);
   const menu = useContextMenu();
   const strip = useRef<HTMLDivElement>(null);
 
@@ -56,7 +54,8 @@ export function TabBar() {
   useLayoutEffect(measure, [measure, tabs, newTab, overflowing]);
 
   // Keep the active tab in view when there are more tabs than room.
-  useEffect(showActive, [showActive, activeTabId, tabs.length, newTab, overflowing]);
+  const order = units(tabs).map((u) => u[0].group).join();
+  useEffect(showActive, [showActive, activeTabId, order, newTab, overflowing]);
 
   useEffect(() => {
     const observer = new ResizeObserver(() => {
@@ -71,6 +70,38 @@ export function TabBar() {
   function wheel(e: WheelEvent) {
     // With Shift held, the webview already scrolls sideways.
     if (!e.shiftKey && Math.abs(e.deltaY) > Math.abs(e.deltaX)) strip.current!.scrollLeft += e.deltaY;
+  }
+
+  // Drag a tab along the bar to move it. Done with pointer events, because the
+  // window's own drag and drop is taken by file uploads.
+  const [dragging, setDragging] = useState<string | null>(null);
+  function startDrag(e: PointerEvent, group: string) {
+    if (e.button !== 0 || (e.target as Element).closest("button")) return;
+    const startX = e.clientX;
+    let moving = false;
+    const move = (ev: globalThis.PointerEvent) => {
+      if (!moving && Math.abs(ev.clientX - startX) < 6) return;
+      if (!moving) {
+        moving = true;
+        setDragging(group);
+      }
+      // Its place is after every other tab whose middle the pointer has passed.
+      const others = [...strip.current!.querySelectorAll<HTMLElement>("[data-group]")].filter((el) => el.dataset.group !== group);
+      const passed = others.filter((el) => {
+        const box = el.getBoundingClientRect();
+        return box.left + box.width / 2 < ev.clientX;
+      });
+      placeTab(group, passed.length);
+    };
+    const end = () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", end);
+      window.removeEventListener("pointercancel", end);
+      setDragging(null);
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", end);
+    window.addEventListener("pointercancel", end);
   }
 
   const page = (direction: -1 | 1) => strip.current!.scrollBy({ left: direction * strip.current!.clientWidth * 0.8 });
@@ -93,15 +124,21 @@ export function TabBar() {
           const status = unitStatus(panes);
           const ended = panes.some(hasEnded);
           const select = () => activateTab(focusedPane(panes));
-          const close = () => closeGroup(tab.group);
+          const close = () => void askCloseGroup(tab.group);
           return (
             <div
               key={tab.group}
               role="tab"
               aria-selected={selected}
               tabIndex={0}
-              className="tab"
-              style={tab.color ? { ["--tab-color" as string]: tab.color } : undefined}
+              className={`tab${dragging === tab.group ? " dragging" : ""}`}
+              data-group={tab.group}
+              onPointerDown={(e) => startDrag(e, tab.group)}
+              onDoubleClick={(e) => {
+                if (!(e.target as Element).closest("button")) void renameTab(tab.group);
+              }}
+              // On screen, it takes the colours of its terminal.
+              style={selected && tab.palette ? paletteStyle(tab.palette, theme) : undefined}
               title={targetLabel(tab.target)}
               onMouseDown={(e) => {
                 if (e.button === 1) e.preventDefault();
@@ -111,14 +148,20 @@ export function TabBar() {
               }}
               onClick={select}
               onKeyDown={(e) => {
-                if (e.key === "Enter" || e.key === " ") select();
+                if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) select();
               }}
               onContextMenu={(e) =>
                 menu.open(e, [
                   split
                     ? { label: "Reconnect all", disabled: !ended, onClick: () => reconnectGroup(tab.group) }
                     : { label: "Reconnect", disabled: !ended, onClick: () => reconnectTab(tab.id) },
+                  { label: "Rename…", onClick: () => void renameTab(tab.group) },
                   { label: "Duplicate", onClick: () => void duplicateTab(tab.group) },
+                  {
+                    label: "Save session…",
+                    disabled: Boolean(tab.target.profileId),
+                    onClick: () => useStore.setState({ sessionEditor: { tabId: tab.id } }),
+                  },
                   { separator: true },
                   ...splitItems((n) => splitTab(focusedPane(panes), n), panes.length, status === "connecting"),
                   { separator: true },
@@ -126,13 +169,16 @@ export function TabBar() {
                   {
                     label: "Close other tabs",
                     disabled: panes.length === tabs.length,
-                    onClick: () => units(tabs).filter((u) => u[0].group !== tab.group).forEach((u) => closeGroup(u[0].group)),
+                    onClick: () => void askCloseOthers(tab.group),
                   },
+                  { label: "Reopen closed tab", disabled: !hasClosed, onClick: () => reopenClosed() },
                 ])
               }
             >
+              {tab.color && <span className="tab-color" style={{ background: tab.color }} />}
               <StatusMark status={status} />
               <span className="tab-title">{tab.title}</span>
+              <ActivityMark panes={panes} />
               {split && (
                 <span className="pane-count" title={`${panes.length} panes`}>
                   {panes.length}
@@ -166,7 +212,7 @@ export function TabBar() {
             }}
             onClick={openNewTab}
             onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") openNewTab();
+              if (e.target === e.currentTarget && (e.key === "Enter" || e.key === " ")) openNewTab();
             }}
           >
             <LayoutGrid size={13} className="new-tab-icon" />
@@ -193,20 +239,7 @@ export function TabBar() {
         <Plus size={16} />
       </button>
       <div className="drag-fill" data-tauri-drag-region />
-      {vault?.mode === "password" && vault.state === "ready" && (
-        <button className="icon-btn tab-tool" title="Lock SanTerm" aria-label="Lock SanTerm" onClick={() => void lockNow()}>
-          <LockKeyhole size={16} />
-        </button>
-      )}
-      <button
-        className={`icon-btn tab-tool${vault?.state === "memory" ? " warn" : ""}`}
-        title={vault?.state === "memory" ? "Nothing is being saved. Click to protect your data." : "Security"}
-        aria-label="Security"
-        onClick={() => useStore.setState({ securityOpen: true })}
-      >
-        {vault?.state === "memory" ? <ShieldAlert size={16} /> : <ShieldCheck size={16} />}
-      </button>
-      <ThemeSwitch />
+      <TabList />
       {!isMac && <WindowControls />}
       {menu.element}
     </div>

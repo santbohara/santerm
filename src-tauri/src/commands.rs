@@ -5,14 +5,16 @@ use std::sync::Arc;
 
 use tauri::ipc::{Channel, InvokeResponseBody};
 use tauri::{AppHandle, Emitter, Manager, State};
+use tauri_plugin_dialog::DialogExt;
 
 use crate::error::{AppError, Result};
 use crate::model::{
-    ConnectRequest, ConnectResult, ConnectTarget, DirListing, HostKeyPrompt, Recent, Session,
-    SessionInput, TransferEvent, VaultInfo,
+    ConnectRequest, ConnectResult, ConnectTarget, DirListing, HostKeyPrompt, Recent, SavedTab, Session,
+    SessionInput, Snippet, TransferEvent, VaultInfo,
 };
 use crate::local::{self, LocalShells};
 use crate::ssh;
+use crate::sshconfig::{self, ConfigHost};
 use crate::store::SecretChange;
 use crate::state::{Events, Shared};
 use crate::terminal::{self, ShellCmd};
@@ -95,6 +97,7 @@ pub fn session_save(state: State<'_, Shared>, input: SessionInput) -> Result<Ses
         color: blank(input.color),
         shell,
         split: input.split.filter(|n| matches!(n, 2 | 4 | 6 | 8)),
+        palette: blank(input.palette),
         // Filled in by the store from what is actually saved.
         has_password: false,
         has_passphrase: false,
@@ -105,6 +108,46 @@ pub fn session_save(state: State<'_, Shared>, input: SessionInput) -> Result<Ses
 #[tauri::command]
 pub fn session_delete(state: State<'_, Shared>, id: String) -> Result<()> {
     state.store.remove_session(&id)
+}
+
+/// The servers in `~/.ssh/config`, for the user to choose from.
+#[tauri::command]
+pub async fn ssh_config_hosts(app: AppHandle) -> Result<Vec<ConfigHost>> {
+    let home = app.path().home_dir().map_err(|e| AppError::msg(e.to_string()))?;
+    let user = std::env::var("USER").or_else(|_| std::env::var("USERNAME")).unwrap_or_default();
+    tauri::async_runtime::spawn_blocking(move || sshconfig::read(&home, &user))
+        .await
+        .map_err(|e| AppError::msg(e.to_string()))
+}
+
+// Snippets, and the tabs to reopen
+
+#[tauri::command]
+pub fn snippets_list(state: State<'_, Shared>) -> Vec<Snippet> {
+    state.store.snippets()
+}
+
+#[tauri::command]
+pub fn snippet_save(state: State<'_, Shared>, snippet: Snippet) -> Result<Vec<Snippet>> {
+    if snippet.name.trim().is_empty() || snippet.command.trim().is_empty() {
+        return Err(AppError::msg("Enter a name and a command."));
+    }
+    state.store.save_snippet(snippet)
+}
+
+#[tauri::command]
+pub fn snippet_delete(state: State<'_, Shared>, id: String) -> Result<Vec<Snippet>> {
+    state.store.remove_snippet(&id)
+}
+
+#[tauri::command]
+pub fn tabs_list(state: State<'_, Shared>) -> Vec<SavedTab> {
+    state.store.tabs()
+}
+
+#[tauri::command]
+pub fn tabs_save(state: State<'_, Shared>, tabs: Vec<SavedTab>) -> Result<()> {
+    state.store.set_tabs(tabs)
 }
 
 // Recent connections
@@ -243,6 +286,30 @@ pub fn terminal_resize(state: State<'_, Shared>, conn_id: String, cols: u32, row
 #[tauri::command]
 pub async fn terminal_folder(state: State<'_, Shared>, conn_id: String) -> Result<Option<String>> {
     Ok(state.conn(&conn_id)?.folder().await)
+}
+
+/// Whether a program is running in a terminal on this computer. `None` if that
+/// can't be told (always so over SSH).
+#[tauri::command]
+pub async fn terminal_busy(state: State<'_, Shared>, conn_id: String) -> Result<Option<bool>> {
+    let conn = state.conn(&conn_id)?;
+    tauri::async_runtime::spawn_blocking(move || conn.busy())
+        .await
+        .map_err(|e| AppError::msg(e.to_string()))
+}
+
+/// Asks where to save `text` and writes it there. False if the user cancelled.
+#[tauri::command]
+pub async fn text_save(app: AppHandle, name: String, text: String) -> Result<bool> {
+    let name = transfer::safe_local_name(&name).unwrap_or_else(|| "terminal.txt".into());
+    tauri::async_runtime::spawn_blocking(move || {
+        let picked = app.dialog().file().set_title("Save output").set_file_name(name).blocking_save_file();
+        let Some(path) = picked.and_then(|p| p.into_path().ok()) else { return Ok(false) };
+        std::fs::write(path, text)?;
+        Ok(true)
+    })
+    .await
+    .map_err(|e| AppError::msg(e.to_string()))?
 }
 
 #[tauri::command]

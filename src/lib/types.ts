@@ -20,6 +20,8 @@ export interface SessionView {
   shell?: string;
   /** Panes the session opens in (2, 4, 6 or 8); unset means one. */
   split?: number;
+  /** Terminal colours for this session (a palette id); unset uses the ones in Settings. */
+  palette?: string;
   hasPassword: boolean;
   hasPassphrase: boolean;
 }
@@ -160,6 +162,37 @@ export interface Recent {
   /** Unix seconds of the last successful connection. */
   lastUsed: number;
   uses: number;
+}
+
+/** A server found in `~/.ssh/config`. */
+export interface ConfigHost {
+  name: string;
+  host: string;
+  port: number;
+  username: string;
+  privateKeyPath?: string;
+  /** Reached through a jump host or proxy command, which SanTerm can't use. */
+  needsProxy: boolean;
+}
+
+/** A command kept to send to a terminal with one click. */
+export interface Snippet {
+  id: string;
+  name: string;
+  command: string;
+  /** Press Enter after it. */
+  run: boolean;
+}
+
+/** A tab to open again at the next start. */
+export interface SavedTab {
+  title: string;
+  target: ConnectTarget;
+  color?: string;
+  palette?: string;
+  panes: number;
+  /** The tab that was on screen. */
+  active: boolean;
 }
 
 // Encrypted vault

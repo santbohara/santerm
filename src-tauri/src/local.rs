@@ -245,6 +245,31 @@ pub fn folder_of(_pid: u32) -> Option<String> {
     None
 }
 
+/// Whether the shell `pid` has a program running in front of it. A shell waiting
+/// at its prompt is itself the terminal's foreground process group.
+#[cfg(target_os = "linux")]
+pub fn is_busy(pid: u32) -> Option<bool> {
+    let stat = std::fs::read_to_string(format!("/proc/{pid}/stat")).ok()?;
+    // The name comes first, in brackets, and can itself hold spaces and brackets.
+    let mut fields = stat.rsplit_once(')')?.1.split_whitespace();
+    let group = fields.nth(2)?;
+    let foreground = fields.nth(2)?;
+    Some(group != foreground)
+}
+
+#[cfg(target_os = "macos")]
+pub fn is_busy(pid: u32) -> Option<bool> {
+    let out = std::process::Command::new("/bin/ps").args(["-o", "pgid=,tpgid=", "-p", &pid.to_string()]).output().ok()?;
+    let text = String::from_utf8(out.stdout).ok()?;
+    let mut fields = text.split_whitespace();
+    Some(fields.next()? != fields.next()?)
+}
+
+#[cfg(windows)]
+pub fn is_busy(_pid: u32) -> Option<bool> {
+    None
+}
+
 /// Starts a shell and wires it up as the terminal `req.conn_id`.
 pub fn open(state: &Shared, home: Option<PathBuf>, req: LocalRequest, output: Output, closed: OnClosed) -> Result<()> {
     state.store.ensure_usable()?;
@@ -430,6 +455,30 @@ mod tests {
     fn finds_the_folder_a_process_is_in() {
         let here = std::env::current_dir().unwrap().canonicalize().unwrap();
         assert_eq!(folder_of(std::process::id()).as_deref(), here.to_str());
+    }
+
+    #[cfg(any(target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn tells_a_waiting_shell_from_a_busy_one() {
+        let pair = native_pty_system().openpty(size(80, 24)).unwrap();
+        let mut command = CommandBuilder::new("/bin/sh");
+        command.arg("-i");
+        let mut child = pair.slave.spawn_command(command).unwrap();
+        let pid = child.process_id().unwrap();
+        let mut input = pair.master.take_writer().unwrap();
+        let becomes = |busy: bool| {
+            (0..100).any(|_| {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+                is_busy(pid) == Some(busy)
+            })
+        };
+        assert!(becomes(false));
+        input.write_all(b"sleep 60\n").unwrap();
+        assert!(becomes(true));
+        input.write_all(b"\x03").unwrap();
+        assert!(becomes(false));
+        let _ = child.kill();
+        let _ = child.wait();
     }
 
     #[test]

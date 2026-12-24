@@ -5,8 +5,11 @@ import { isWindows } from "./platform";
 import { useStore } from "./store";
 import type { ConnectTarget, LocalShell } from "./types";
 
+/** Settled once the shells (and the Windows version) are known. */
+export let localShellsLoaded: Promise<void> = Promise.resolve();
+
 export function loadLocalShells() {
-  api.local
+  localShellsLoaded = api.local
     .shells()
     .then(({ shells, windowsBuild }) => useStore.setState({ localShells: shells, windowsBuild }))
     .catch((e) => console.error("couldn't list local shells", e));

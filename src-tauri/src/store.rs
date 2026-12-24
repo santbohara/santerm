@@ -16,7 +16,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::error::{AppError, Result};
 use crate::keystore::KeyStore;
-use crate::model::{AuthMethod, KnownHost, Recent, SecretKind, Session, VaultInfo, VaultState};
+use crate::model::{AuthMethod, KnownHost, Recent, SavedTab, SecretKind, Session, Snippet, VaultInfo, VaultState};
 use crate::vault::{self, Envelope, KdfParams, Key, Mode, VaultError};
 
 /// How many recent connections to keep; the least recently used are dropped.
@@ -39,6 +39,10 @@ struct Data {
     known_hosts: HashMap<String, KnownHost>,
     #[serde(default)]
     secrets: HashMap<String, StoredSecrets>,
+    #[serde(default)]
+    snippets: Vec<Snippet>,
+    #[serde(default)]
+    tabs: Vec<SavedTab>,
 }
 
 /// A session's saved password and key passphrase. Wiped from memory when dropped.
@@ -745,6 +749,45 @@ impl Store {
         })
     }
 
+    // Snippets, and the tabs to reopen
+
+    pub fn snippets(&self) -> Vec<Snippet> {
+        self.read(|d| d.snippets.clone())
+    }
+
+    /// Adds a snippet, or replaces the one with its id.
+    pub fn save_snippet(&self, snippet: Snippet) -> Result<Vec<Snippet>> {
+        self.mutate(|d| {
+            match d.snippets.iter_mut().find(|s| s.id == snippet.id) {
+                Some(existing) => *existing = snippet,
+                None => d.snippets.push(snippet),
+            }
+            Ok(d.snippets.clone())
+        })
+    }
+
+    pub fn remove_snippet(&self, id: &str) -> Result<Vec<Snippet>> {
+        self.mutate(|d| {
+            d.snippets.retain(|s| s.id != id);
+            Ok(d.snippets.clone())
+        })
+    }
+
+    pub fn tabs(&self) -> Vec<SavedTab> {
+        self.read(|d| d.tabs.clone())
+    }
+
+    pub fn set_tabs(&self, tabs: Vec<SavedTab>) -> Result<()> {
+        // The file is written in full each time, so skip it when nothing changed.
+        if self.read(|d| d.tabs == tabs) {
+            return Ok(());
+        }
+        self.mutate(|d| {
+            d.tabs = tabs;
+            Ok(())
+        })
+    }
+
     // Known hosts
 
     pub fn known_host(&self, host: &str, port: u16) -> Option<KnownHost> {
@@ -858,6 +901,7 @@ mod tests {
 
     use super::*;
     use crate::keystore::MemKeyStore;
+    use crate::model::SavedTarget;
 
     /// Cheap key-derivation settings so the tests run quickly.
     const FAST: KdfParams = KdfParams { m: 8, t: 1, p: 1 };
@@ -903,6 +947,7 @@ mod tests {
             color: None,
             shell: None,
             split: None,
+            palette: None,
             has_password: false,
             has_passphrase: false,
         }
@@ -918,6 +963,47 @@ mod tests {
 
     fn state(store: &Store) -> VaultState {
         store.info().state
+    }
+
+    #[test]
+    fn snippets_and_tabs_survive_a_restart_and_stay_encrypted() {
+        let dir = TempDir::new("snippets");
+        let keys = Arc::new(MemKeyStore::new());
+        let snippet = |id: &str, command: &str| Snippet { id: id.into(), name: "Logs".into(), command: command.into(), run: true };
+        let tab = SavedTab {
+            title: "prod".into(),
+            target: SavedTarget {
+                profile_id: None,
+                shell: None,
+                host: "secret-host".into(),
+                port: 22,
+                username: "deploy".into(),
+                auth: AuthMethod::Key,
+                private_key_path: None,
+                start_dir: None,
+            },
+            color: None,
+            palette: Some("red".into()),
+            panes: 2,
+            active: true,
+        };
+        let store = open(&dir, &keys);
+        store.save_snippet(snippet("1", "tail -f secret.log")).unwrap();
+        store.save_snippet(snippet("2", "uptime")).unwrap();
+        assert_eq!(store.save_snippet(snippet("1", "tail secret.log")).unwrap().len(), 2);
+        store.remove_snippet("2").unwrap();
+        store.set_tabs(vec![tab.clone()]).unwrap();
+
+        let store = open(&dir, &keys);
+        assert_eq!(store.snippets(), [snippet("1", "tail secret.log")]);
+        assert_eq!(store.tabs(), [tab]);
+        let raw = String::from_utf8_lossy(&disk(&dir)).into_owned();
+        assert!(!raw.contains("secret"));
+
+        // Nothing changed, so nothing is written.
+        let before = disk(&dir);
+        store.set_tabs(store.tabs()).unwrap();
+        assert_eq!(disk(&dir), before);
     }
 
     // Recent connections

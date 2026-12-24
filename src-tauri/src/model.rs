@@ -38,6 +38,9 @@ pub struct Session {
     /// Panes the session opens in (2, 4, 6 or 8); unset means one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<u8>,
+    /// Terminal colours for this session; unset uses the ones in Settings.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<String>,
     #[serde(default)]
     pub has_password: bool,
     #[serde(default)]
@@ -63,6 +66,49 @@ pub struct Recent {
     pub last_used: u64,
     #[serde(default)]
     pub uses: u32,
+}
+
+/// A command kept to send to a terminal with one click.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct Snippet {
+    pub id: String,
+    pub name: String,
+    pub command: String,
+    /// Press Enter after it.
+    pub run: bool,
+}
+
+/// A tab to open again at the next start. Never holds a secret.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTab {
+    pub title: String,
+    pub target: SavedTarget,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub palette: Option<String>,
+    pub panes: u8,
+    /// The tab that was on screen.
+    pub active: bool,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedTarget {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub profile_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shell: Option<String>,
+    pub host: String,
+    pub port: u16,
+    pub username: String,
+    pub auth: AuthMethod,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub private_key_path: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_dir: Option<String>,
 }
 
 /// Secrets: `None` keeps the stored value, `Some("")` clears it. Wiped from
@@ -101,6 +147,8 @@ pub struct SessionInput {
     pub shell: Option<String>,
     #[serde(default)]
     pub split: Option<u8>,
+    #[serde(default)]
+    pub palette: Option<String>,
     pub secrets: Option<SessionSecrets>,
 }
 

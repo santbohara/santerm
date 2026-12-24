@@ -75,8 +75,10 @@ function SecretDialog() {
 
 function ConfirmDialog() {
   const prompt = useStore((s) => s.confirm)!;
+  const [optOut, setOptOut] = useState(false);
   const finish = (ok: boolean) => {
     useStore.setState({ confirm: null });
+    if (ok && optOut) prompt.dontAskAgain?.();
     prompt.resolve(ok);
   };
   return (
@@ -95,7 +97,15 @@ function ConfirmDialog() {
         </>
       }
     >
-      <p className="muted">{prompt.message}</p>
+      <div className="stack">
+        <p className="muted">{prompt.message}</p>
+        {prompt.dontAskAgain && (
+          <label className="check">
+            <input type="checkbox" checked={optOut} onChange={(e) => setOptOut(e.target.checked)} />
+            Don't ask again
+          </label>
+        )}
+      </div>
     </Modal>
   );
 }

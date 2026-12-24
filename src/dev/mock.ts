@@ -4,7 +4,7 @@
 
 import { emit } from "@tauri-apps/api/event";
 import { mockIPC } from "@tauri-apps/api/mocks";
-import type { FileEntry, LocalShells, Recent, SessionView, TransferEvent, VaultInfo } from "../lib/types";
+import type { FileEntry, LocalShells, Recent, SavedTab, SessionView, Snippet, TransferEvent, VaultInfo } from "../lib/types";
 
 const sessions: SessionView[] = [
   { id: "1", name: "prod-api", host: "10.20.0.14", port: 22, username: "deploy", auth: "key", hasPassword: false, hasPassphrase: true, folder: "Production", color: "#ef6a6a" },
@@ -37,6 +37,12 @@ const tree: Record<string, FileEntry[]> = {
   ],
   [`${HOME}/projects`]: [dir(`${HOME}/projects`, "api", 1), dir(`${HOME}/projects`, "web", 3), file(`${HOME}/projects`, "Makefile", 640, 9)],
 };
+
+let snippets: Snippet[] = [
+  { id: "s1", name: "Uptime", command: "uptime", run: true },
+  { id: "s2", name: "Follow the web log", command: "tail -f /var/log/nginx/access.log", run: false },
+];
+const TABS_KEY = "santerm.mock.tabs";
 
 // Recent connections persist across reloads, like the real recents.json does
 // across app restarts.
@@ -199,10 +205,10 @@ export function installMock() {
       if (cmd.startsWith("vault_")) return vault.run(cmd, a);
       switch (cmd) {
         case "sessions_list":
-          return vault.open() ? sessions : [];
+          return vault.open() ? [...sessions] : [];
         case "session_save": {
           const input = a.input;
-          const saved: SessionView = { ...input, id: input.id ?? String(Date.now()), hasPassword: Boolean(input.secrets?.password), hasPassphrase: Boolean(input.secrets?.passphrase) };
+          const saved: SessionView = { ...input, id: input.id ?? crypto.randomUUID(), hasPassword: Boolean(input.secrets?.password), hasPassphrase: Boolean(input.secrets?.passphrase) };
           delete (saved as any).secrets;
           const i = sessions.findIndex((s) => s.id === saved.id);
           if (i >= 0) sessions[i] = saved;
@@ -212,6 +218,27 @@ export function installMock() {
         case "session_delete":
           sessions.splice(sessions.findIndex((s) => s.id === a.id), 1);
           return null;
+
+        case "ssh_config_hosts":
+          return [
+            { name: "web-1", host: "web1.example.com", port: 22, username: "deploy", privateKeyPath: "/home/me/.ssh/web", needsProxy: false },
+            { name: "nas", host: "192.168.1.20", port: 2222, username: "admin", needsProxy: false },
+            { name: "inner", host: "10.0.0.5", port: 22, username: "me", needsProxy: true },
+          ];
+        case "snippets_list":
+          return snippets;
+        case "snippet_save":
+          return (snippets = [...snippets.filter((s) => s.id !== a.snippet.id), a.snippet]);
+        case "snippet_delete":
+          return (snippets = snippets.filter((s) => s.id !== a.id));
+        case "tabs_list":
+          return JSON.parse(localStorage.getItem(TABS_KEY) ?? "[]") as SavedTab[];
+        case "tabs_save":
+          localStorage.setItem(TABS_KEY, JSON.stringify(a.tabs));
+          return null;
+        case "text_save":
+          (window as any).__saved = { name: a.name, text: a.text };
+          return true;
 
         case "recents_list":
           return vault.open() ? loadRecents() : [];
@@ -334,6 +361,8 @@ export function installMock() {
 
   // Lets browser tests send output as if the server had.
   (window as any).__mockSend = send;
+  // Ends a connection: `__mockClose(connId, "Connection lost.")`.
+  (window as any).__mockClose = (connId: string, reason: string | null) => closers.get(connId)?.(reason);
 
   (window as any).__TAURI_INTERNALS__.metadata = {
     currentWindow: { label: "main" },

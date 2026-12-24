@@ -21,7 +21,7 @@ const LOCAL_LABEL: Record<TabStatus, string> = {
 };
 
 export function StatusBar() {
-  const tab = useStore((s) => s.tabs.find((t) => t.id === s.activeTabId));
+  const tab = useStore((s) => (s.newTab === "active" ? undefined : s.tabs.find((t) => t.id === s.activeTabId)));
   const split = useStore((s) => (tab ? s.splits[tab.group] : undefined));
   const running = useStore((s) => s.transfers.filter((t) => t.state === "running").length);
   const fontSize = useSyncExternalStore(fontSizeStore.subscribe, fontSizeStore.get);
@@ -29,7 +29,7 @@ export function StatusBar() {
   return (
     <footer className="statusbar">
       <div className="status-brand">
-        <img src={logo} alt="" width={16} height={16} draggable={false} />
+        <img src={logo} alt="" width={14} height={14} draggable={false} />
         SanTerm
       </div>
       <div className="status-right">
@@ -52,17 +52,13 @@ export function StatusBar() {
             {running} {running === 1 ? "transfer" : "transfers"} running
           </span>
         )}
-        <div className="status-conn">
-          {tab ? (
-            <>
-              <span className={`status-dot ${tab.status}`} />
-              <span>{(tab.target.shell ? LOCAL_LABEL : LABEL)[tab.status]}</span>
-              <span className="status-target faint">{targetLabel(tab.target)}</span>
-            </>
-          ) : (
-            <span className="faint">No session open</span>
-          )}
-        </div>
+        {tab && (
+          <div className="status-conn">
+            <span className={`status-dot ${tab.status}`} />
+            <span>{(tab.target.shell ? LOCAL_LABEL : LABEL)[tab.status]}</span>
+            <span className="status-target">{targetLabel(tab.target)}</span>
+          </div>
+        )}
         {tab?.status === "connected" && (
           <span title="Terminal size">
             {tab.cols}×{tab.rows}

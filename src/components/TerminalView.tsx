@@ -1,6 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { AlertTriangle, ChevronDown, ChevronUp, Loader2, Maximize2, Minimize2, X } from "lucide-react";
-import { activateTab, closeTab, hasEnded, reconnectGroup, reconnectTab } from "../lib/connections";
+import { askCloseTab } from "../lib/closing";
+import { activateTab, hasEnded, reconnectGroup, reconnectTab, stopRetrying } from "../lib/connections";
+import { toast } from "../lib/dialogs";
+import { errorText } from "../lib/format";
+import { api } from "../lib/api";
 import { shellName } from "../lib/local";
 import { isMac } from "../lib/platform";
 import { gridFor, toggleBroadcast, toggleZoom, units } from "../lib/split";
@@ -18,7 +22,9 @@ import {
   programWantsMouse,
   refit,
   selectAll,
+  terminalText,
 } from "../lib/terminals";
+import { paletteStyle } from "../lib/theme";
 import { useContextMenu } from "./ContextMenu";
 
 export function TerminalStack() {
@@ -64,6 +70,16 @@ function TerminalUnit({ panes }: { panes: Tab[] }) {
   );
 }
 
+async function saveOutput(tab: Tab) {
+  const time = new Date().toLocaleString("sv").replace(/:/g, ".");
+  const name = `${tab.title.replace(/[^\p{L}\p{N}@._ -]/gu, "-")} ${time}.txt`;
+  try {
+    if (await api.terminal.saveText(name, terminalText(tab.id))) toast("success", "Output saved.");
+  } catch (e) {
+    toast("error", `Couldn't save the output. ${errorText(e)}`);
+  }
+}
+
 interface PaneProps {
   tab: Tab;
   /** Set for a pane of a split tab. */
@@ -81,6 +97,7 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
   const searching = useStore((s) => s.searchOpenFor === tab.id);
   const broadcast = useStore((s) => Boolean(s.splits[tab.group]?.broadcast));
   const endedPanes = useStore((s) => s.tabs.filter((t) => t.group === tab.group && hasEnded(t)).length);
+  const theme = useStore((s) => s.theme);
   const split = number !== undefined;
 
   useLayoutEffect(() => {
@@ -125,7 +142,8 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
   return (
     <div
       className={`term-pane${visible ? " visible" : ""}${focused ? " focused" : ""}${zoomed ? " zoomed" : ""}`}
-      style={span > 1 ? { gridColumn: `span ${span}` } : undefined}
+      // A session with its own palette: everything in its pane matches that, not the window.
+      style={{ ...(tab.palette && paletteStyle(tab.palette, theme)), ...(span > 1 && { gridColumn: `span ${span}` }) }}
       ref={pane}
       onMouseDownCapture={claim}
       onContextMenu={(e) => {
@@ -134,8 +152,9 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
         if (target.closest("input")) return;
         // The menu hands focus back to whatever had it, so make that this terminal.
         focusTerminal(tab.id);
-        // Right-click pastes. Shift+right-click and the menu key open the menu.
-        if (e.button === 2 && !e.shiftKey && tab.status === "connected" && target.closest(".term-mount")) {
+        // Right-click pastes, unless set to open the menu. Shift+right-click and the menu key always open it.
+        const pastes = useStore.getState().settings.rightClick === "paste";
+        if (pastes && e.button === 2 && !e.shiftKey && tab.status === "connected" && target.closest(".term-mount")) {
           e.preventDefault();
           // A program that asked for the mouse has been sent the click already.
           if (!programWantsMouse(tab.id)) void pasteInto(tab.id);
@@ -147,6 +166,7 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
           { separator: true },
           { label: "Select all", onClick: () => selectAll(tab.id) },
           { label: "Find…", hint: isMac ? "⌘F" : "Ctrl+Shift+F", onClick: () => useStore.setState({ searchOpenFor: tab.id }) },
+          { label: "Save output…", onClick: () => void saveOutput(tab) },
           { label: "Clear", onClick: () => clearTerminal(tab.id) },
           ...(split
             ? [
@@ -160,7 +180,7 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
                   },
                 },
                 { label: "Reconnect all", disabled: endedPanes === 0, onClick: () => reconnectGroup(tab.group) },
-                { label: "Close pane", onClick: () => closeTab(tab.id) },
+                { label: "Close pane", onClick: () => void askCloseTab(tab.id) },
               ]
             : []),
         ]);
@@ -185,7 +205,7 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
           >
             {zoomed ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
           </button>
-          <button className="icon-btn" title="Close pane" aria-label={`Close pane ${number}`} onClick={() => closeTab(tab.id)}>
+          <button className="icon-btn" title="Close pane" aria-label={`Close pane ${number}`} onClick={() => void askCloseTab(tab.id)}>
             <X size={13} />
           </button>
         </header>
@@ -195,7 +215,7 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
 
         {searching && <SearchBar id={tab.id} />}
 
-        {tab.status === "connecting" && (
+        {tab.status === "connecting" && !tab.retry && (
           <div className="pane-state">
             <Loader2 size={22} className="spin" />
             {tab.target.shell ? (
@@ -237,15 +257,22 @@ function TerminalPane({ tab, number, visible, focused, zoomed, span }: PaneProps
           </div>
         )}
 
-        {tab.status === "closed" && (
+        {(tab.status === "closed" || (tab.status === "connecting" && tab.retry)) && (
           <div className="banner" role="status">
-            <span>{tab.message ?? "Session ended."}</span>
+            <span>{tab.status === "connecting" ? "Connection lost. Reconnecting…" : (tab.message ?? "Session ended.")}</span>
             <div className="row">
-              <button className="btn small primary" onClick={() => reconnectTab(tab.id)}>
-                Reconnect <kbd>R</kbd>
-              </button>
-              <button className="btn small" onClick={() => closeTab(tab.id)}>
-                Close <kbd>Enter</kbd>
+              {tab.retry && (
+                <button className="btn small" onClick={() => stopRetrying(tab.group)}>
+                  Stop trying
+                </button>
+              )}
+              {tab.status === "closed" && (
+                <button className="btn small primary" onClick={() => reconnectTab(tab.id)}>
+                  {tab.retry ? "Try now" : <>Reconnect <kbd>R</kbd></>}
+                </button>
+              )}
+              <button className="btn small" onClick={() => void askCloseTab(tab.id)}>
+                Close {!tab.retry && <kbd>Enter</kbd>}
               </button>
             </div>
           </div>
@@ -274,7 +301,14 @@ function SearchBar({ id }: { id: string }) {
   }, [query, caseSensitive, regex]);
 
   return (
-    <div className="searchbar" role="search">
+    <div
+      className="searchbar"
+      role="search"
+      // Its buttons leave the keyboard in the box, so Enter finds the next match.
+      onMouseDown={(e) => {
+        if (!(e.target instanceof HTMLInputElement)) e.preventDefault();
+      }}
+    >
       <input
         autoFocus
         aria-label="Find in terminal"
@@ -284,7 +318,10 @@ function SearchBar({ id }: { id: string }) {
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === "Enter") find(e.shiftKey);
-          else if (e.key === "Escape") close();
+          else if (e.key === "Escape") {
+            e.preventDefault(); // or the terminal gets it too
+            close();
+          }
         }}
       />
       <button
