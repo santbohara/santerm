@@ -14,8 +14,6 @@ const AUTH: { value: AuthMethod; label: string }[] = [
 ];
 
 export function Welcome() {
-  // The Sessions panel has the same lists, so they aren't shown twice.
-  const listed = useStore((s) => s.sidebarOpen && s.panel === "sessions");
   const [input, setInput] = useState("");
   const [port, setPort] = useState("22");
   const [auth, setAuth] = useState<AuthMethod>("password");
@@ -104,7 +102,7 @@ export function Welcome() {
           </div>
         </form>
 
-        {!listed && <Lists />}
+        <Lists />
       </div>
     </div>
   );

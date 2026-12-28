@@ -292,6 +292,9 @@ export function installMock() {
           return null;
         case "plugin:clipboard-manager|read_text":
           return (window as any).__clipboard ?? "";
+        case "link_open":
+          ((window as any).__links ??= []).push(a.url);
+          return null;
         case "terminal_close":
           shared.delete(a.connId);
           return null;

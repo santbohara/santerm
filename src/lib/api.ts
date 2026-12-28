@@ -114,6 +114,11 @@ export const api = {
     saveText: (name: string, text: string) => invoke<boolean>("text_save", { name, text }),
   },
 
+  links: {
+    /** Opens a web address in the browser. Anything else is refused. */
+    open: (url: string) => invoke<void>("link_open", { url }),
+  },
+
   sftp: {
     home: (connId: string) => invoke<string>("sftp_home", { connId }),
     list: (connId: string, path: string) => invoke<DirListing>("sftp_list", { connId, path }),

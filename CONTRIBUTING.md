@@ -27,7 +27,7 @@ src/                 React interface
   lib/settings.ts    what the Settings panel can change, with defaults (palettes are in lib/theme.ts)
   lib/colors.ts      works out the window's colors from a palette, and keeps text readable on them
   lib/closing.ts     asking before a tab closes, and reopening closed ones
-  lib/restore.ts     opening the last tabs again at startup
+  lib/restore.ts     opening the last tabs, or the default session, at startup
   lib/activity.ts    marks on background tabs
   lib/snippets.ts    saved commands
   lib/focus.ts       gives the keyboard back to the terminal after clicks elsewhere
@@ -42,6 +42,7 @@ src-tauri/src/
   vault.rs           the encrypted file format
   store.rs           saved data on top of the vault: lock, unlock, import of older files
   keystore.rs        where the vault key lives (the OS keychain)
+  keychain.rs        reading and writing the keychain on each system
   commands.rs        the commands the interface calls
   e2e_tests.rs       end-to-end tests against a real SSH server
 ```

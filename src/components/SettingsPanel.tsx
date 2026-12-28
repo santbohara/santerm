@@ -194,6 +194,7 @@ function Behavior() {
         checked={settings.reopenTabs}
         onChange={(reopenTabs) => changeSettings({ reopenTabs })}
       />
+      <DefaultSession />
 
       <h3>Connection</h3>
       <Toggle
@@ -213,6 +214,57 @@ function Behavior() {
         Reset behavior
       </button>
     </>
+  );
+}
+
+/** The session to open when SanTerm starts. */
+function DefaultSession() {
+  const { defaultSession, reopenTabs } = useStore((s) => s.settings);
+  const sessions = useStore((s) => s.sessions);
+  const shells = useStore((s) => s.localShells);
+  const saved = useMemo(
+    () =>
+      sessions
+        .map((s) => ({ id: s.id, label: s.folder ? `${s.folder} / ${s.name}` : s.name }))
+        .sort((a, b) => a.label.localeCompare(b.label)),
+    [sessions],
+  );
+  // One that was deleted or uninstalled opens nothing, so don't show it as chosen.
+  const found = [...sessions, ...shells].some((s) => s.id === defaultSession);
+
+  return (
+    <label className="setting stacked">
+      <span className="setting-text">
+        Open at startup
+        {reopenTabs && <span className="faint small">Used when there are no last tabs to reopen</span>}
+      </span>
+      <select
+        className="input"
+        aria-label="Open at startup"
+        value={found ? defaultSession : ""}
+        onChange={(e) => changeSettings({ defaultSession: e.target.value })}
+      >
+        <option value="">New tab page</option>
+        {shells.length > 0 && (
+          <optgroup label="This computer">
+            {shells.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.name}
+              </option>
+            ))}
+          </optgroup>
+        )}
+        {saved.length > 0 && (
+          <optgroup label="Saved sessions">
+            {saved.map((s) => (
+              <option key={s.id} value={s.id}>
+                {s.label}
+              </option>
+            ))}
+          </optgroup>
+        )}
+      </select>
+    </label>
   );
 }
 

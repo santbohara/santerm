@@ -312,6 +312,18 @@ pub async fn text_save(app: AppHandle, name: String, text: String) -> Result<boo
     .map_err(|e| AppError::msg(e.to_string()))?
 }
 
+/// Opens a link from a terminal in the browser. Whatever a server prints can be a
+/// link, so only web addresses are let through to the system.
+#[tauri::command]
+pub async fn link_open(url: String) -> Result<()> {
+    let url = web_address(&url).ok_or_else(|| AppError::msg("Only web links can be opened."))?;
+    open::that_detached(url.as_str()).map_err(|e| AppError::msg(format!("Couldn't open the link. {e}")))
+}
+
+fn web_address(text: &str) -> Option<tauri::Url> {
+    tauri::Url::parse(text).ok().filter(|u| matches!(u.scheme(), "http" | "https"))
+}
+
 #[tauri::command]
 pub fn terminal_close(state: State<'_, Shared>, conn_id: String) {
     if let Ok(conn) = state.conn(&conn_id) {
@@ -446,4 +458,21 @@ pub async fn vault_retry(state: State<'_, Shared>) -> Result<VaultInfo> {
 #[tauri::command]
 pub async fn vault_reset(state: State<'_, Shared>) -> Result<VaultInfo> {
     vault_task(&state, |s| s.store.reset()).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::web_address;
+
+    #[test]
+    fn only_web_addresses_are_opened() {
+        for ok in ["https://example.com", "http://10.0.0.5:8080/a?b=c#d", "HTTPS://Example.com/x"] {
+            assert!(web_address(ok).is_some(), "{ok}");
+        }
+        for no in ["file:///etc/passwd", "javascript:alert(1)", "ssh://host", "smb://host/share", "/usr/bin/id", "--help", "C:\\Windows\\calc.exe", ""] {
+            assert!(web_address(no).is_none(), "{no}");
+        }
+        // Nothing a shell would treat as special gets through in the host or as a space or quote.
+        assert_eq!(web_address("https://example.com/a b\"c").unwrap().as_str(), "https://example.com/a%20b%22c");
+    }
 }

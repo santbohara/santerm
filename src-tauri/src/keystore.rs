@@ -1,12 +1,13 @@
 //! Where the vault's data key lives in keychain mode: the OS credential store
-//! (Keychain, Credential Manager or Secret Service). Also reads the passwords
-//! older versions saved one by one, so they can be moved into the vault.
+//! (see [`keychain`]). Also reads the passwords older versions saved one by one,
+//! so they can be moved into the vault.
 
 use std::sync::{mpsc, Mutex};
 use std::time::Duration;
 
 use zeroize::Zeroizing;
 
+use crate::keychain;
 use crate::model::SecretKind;
 use crate::vault::{self, Key};
 
@@ -73,10 +74,6 @@ impl OsKeyStore {
     }
 }
 
-fn entry(account: &str) -> keyring::Result<keyring::Entry> {
-    keyring::Entry::new(SERVICE, account)
-}
-
 fn legacy_account(profile_id: &str, kind: SecretKind) -> String {
     let suffix = match kind {
         SecretKind::Password => "password",
@@ -87,47 +84,29 @@ fn legacy_account(profile_id: &str, kind: SecretKind) -> String {
 
 impl KeyStore for OsKeyStore {
     fn get(&self) -> Result<Option<Key>, String> {
-        self.call(|| match entry(ACCOUNT).and_then(|e| e.get_password()) {
-            Ok(text) => {
-                let text = Zeroizing::new(text);
-                vault::decode_key(&text).map(Some).ok_or_else(|| "the stored key is malformed".to_string())
-            }
-            Err(keyring::Error::NoEntry) => Ok(None),
-            Err(e) => Err(e.to_string()),
+        self.call(|| match keychain::get(SERVICE, ACCOUNT)? {
+            Some(text) => vault::decode_key(&text).map(Some).ok_or_else(|| "the stored key is malformed".to_string()),
+            None => Ok(None),
         })?
     }
 
     fn set(&self, key: &Key) -> Result<(), String> {
         let text = vault::encode_key(key);
-        self.call(move || {
-            entry(ACCOUNT)
-                .and_then(|e| e.set_password(&text))
-                .map_err(|e| e.to_string())
-        })?
+        self.call(move || keychain::set(SERVICE, ACCOUNT, &text))?
     }
 
     fn delete(&self) {
-        let _ = self.call(|| {
-            if let Ok(e) = entry(ACCOUNT) {
-                let _ = e.delete_credential();
-            }
-        });
+        let _ = self.call(|| keychain::delete(SERVICE, ACCOUNT));
     }
 
     fn legacy_secret(&self, profile_id: &str, kind: SecretKind) -> Option<Zeroizing<String>> {
         let account = legacy_account(profile_id, kind);
-        self.call(move || entry(&account).ok()?.get_password().ok().map(Zeroizing::new))
-            .ok()
-            .flatten()
+        self.call(move || keychain::get(SERVICE, &account)).ok()?.ok()?
     }
 
     fn legacy_delete(&self, profile_id: &str, kind: SecretKind) {
         let account = legacy_account(profile_id, kind);
-        let _ = self.call(move || {
-            if let Ok(e) = entry(&account) {
-                let _ = e.delete_credential();
-            }
-        });
+        let _ = self.call(move || keychain::delete(SERVICE, &account));
     }
 }
 
@@ -180,12 +159,11 @@ mod worker_tests {
         // Writing is what a locked keychain blocks on. Uses a throwaway entry, not SanTerm's own.
         let started = std::time::Instant::now();
         let wrote = OsKeyStore::new().call(|| {
-            let e = keyring::Entry::new("SanTerm-selftest", "throwaway")?;
-            let r = e.set_password("x");
-            let _ = e.delete_credential();
+            let r = crate::keychain::set("SanTerm-selftest", "throwaway", "x");
+            let _ = crate::keychain::delete("SanTerm-selftest", "throwaway");
             r
         });
-        println!("keychain set -> {:?} after {:?}", wrote.map(|r| r.map_err(|e| e.to_string())), started.elapsed());
+        println!("keychain set -> {wrote:?} after {:?}", started.elapsed());
         assert!(started.elapsed() < Duration::from_secs(20));
     }
 
