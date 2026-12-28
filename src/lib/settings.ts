@@ -22,6 +22,11 @@ export interface Settings {
   markActivity: boolean;
   /** Open the last tabs again at startup. */
   reopenTabs: boolean;
+  /**
+   * What to open at startup: the id of a saved session, or of a shell on this
+   * computer. Empty shows the New tab page.
+   */
+  defaultSession: string;
   /** Reconnect after a dropped connection. */
   autoReconnect: boolean;
 }
@@ -39,6 +44,7 @@ export const DEFAULT_SETTINGS: Settings = {
   confirmClose: true,
   markActivity: true,
   reopenTabs: false,
+  defaultSession: "",
   autoReconnect: true,
 };
 
@@ -59,6 +65,7 @@ const VALID: { [K in keyof Settings]: (v: unknown) => boolean } = {
   confirmClose: (v) => typeof v === "boolean",
   markActivity: (v) => typeof v === "boolean",
   reopenTabs: (v) => typeof v === "boolean",
+  defaultSession: (v) => typeof v === "string",
   autoReconnect: (v) => typeof v === "boolean",
 };
 

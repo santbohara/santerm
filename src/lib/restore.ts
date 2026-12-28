@@ -1,7 +1,8 @@
-// Remembers the open tabs, in the encrypted vault, and opens them at the next start.
+// What opens at startup: the last tabs, which are remembered in the encrypted
+// vault, or else the default session.
 
 import { api } from "./api";
-import { activateTab, currentTarget, openConnection } from "./connections";
+import { activateTab, currentTarget, openConnection, openSession, openShell } from "./connections";
 import { localShellsLoaded } from "./local";
 import { units } from "./split";
 import { useStore } from "./store";
@@ -19,12 +20,28 @@ function openTabs(): SavedTab[] {
   });
 }
 
-async function reopen() {
-  const saved = await api.tabs.list();
-  if (saved.length === 0 || !useStore.getState().settings.reopenTabs) return;
+/** Stays on the New tab page if the session or shell chosen in Settings is gone. */
+function openDefault() {
+  const { settings, sessions, localShells } = useStore.getState();
+  const session = sessions.find((s) => s.id === settings.defaultSession);
+  if (session) return openSession(session);
+  const shell = localShells.find((s) => s.id === settings.defaultSession);
+  if (shell) openShell(shell);
+}
+
+async function openAtStartup() {
+  const { reopenTabs, defaultSession } = useStore.getState().settings;
+  if (!reopenTabs && !defaultSession) return;
+  const saved = reopenTabs
+    ? await api.tabs.list().catch((e) => {
+        console.error("couldn't read the last tabs", e);
+        return [];
+      })
+    : [];
   await localShellsLoaded; // terminals on Windows need to know its version
   // The user was quicker and has started something already.
   if (useStore.getState().tabs.length > 0) return;
+  if (saved.length === 0) return openDefault();
 
   let active: string | undefined;
   for (const tab of saved) {
@@ -40,7 +57,7 @@ async function reopen() {
 
 /** Starts once the saved sessions have loaded. */
 export function rememberTabs(): () => void {
-  let state: "waiting" | "reopening" | "saving" = "waiting";
+  let state: "waiting" | "opening" | "saving" = "waiting";
   let timer: ReturnType<typeof setTimeout> | undefined;
 
   const save = () => {
@@ -52,9 +69,9 @@ export function rememberTabs(): () => void {
   };
   const check = () => {
     if (state !== "waiting" || !useStore.getState().loaded) return;
-    state = "reopening";
-    void reopen()
-      .catch((e) => console.error("couldn't reopen the last tabs", e))
+    state = "opening";
+    void openAtStartup()
+      .catch((e) => console.error("couldn't open the startup tabs", e))
       .finally(() => {
         state = "saving";
         save();

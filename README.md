@@ -18,7 +18,7 @@ An SSH terminal with a built-in file explorer. Open a server, run commands and m
 - **Import from SSH config.** Copy the servers in `~/.ssh/config` into your saved sessions. Servers that need a jump host can't be imported.
 - **Snippets.** Keep commands you use often and send them to the terminal with one click. Each one can run right away or wait for you to press Enter.
 - **Reconnects by itself.** When a connection drops, SanTerm keeps trying to get it back. You can try right away, stop it, or turn this off in Settings. The shell on the server starts anew, so use tmux or screen for work that must survive.
-- **Tabs that keep up.** Drag tabs to reorder them and double-click one to rename it. Tabs in the background show when they have new output or ring the bell. SanTerm asks before closing one that is in use, can reopen closed tabs, and can open your last tabs at startup.
+- **Tabs that keep up.** Drag tabs to reorder them and double-click one to rename it. Tabs in the background show when they have new output or ring the bell. SanTerm asks before closing one that is in use, can reopen closed tabs, and can open your last tabs, or a session you choose, at startup.
 - **Recent connections.** Servers you connect to without saving are remembered, so you can reconnect with a double-click. SanTerm stores only the address and sign-in method for these, never a password.
 - **Safe by default.** The first connection to a server asks you to confirm its fingerprint, and a changed fingerprint shows a clear warning.
 - **Encrypted storage.** Everything SanTerm saves is encrypted. You can also add a master password and an automatic lock. See [Your data](#your-data).
@@ -50,7 +50,9 @@ Download the installer for your system from the [latest release](https://github.
 2. Confirm the server's fingerprint the first time, then enter your password or choose a key.
 3. Open the folder icon in the left bar to browse files on the server.
 
-To work on your own computer instead, pick a shell under **This computer** in the Sessions panel. While that panel is hidden, the start screen has the same lists.
+To work on your own computer instead, pick a shell under **This computer** on the start screen or in the Sessions panel.
+
+To skip the start screen, choose a saved session or a shell on this computer for **Open at startup**, under Behavior in Settings.
 
 Select text with the mouse to copy it, and right-click to paste. Shift+right-click opens the menu with Find, Clear and the rest. Both can be changed under Behavior in Settings. A program that uses the mouse itself, such as tmux with mouse mode on, gets your right-click instead.
 

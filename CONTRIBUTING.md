@@ -27,7 +27,7 @@ src/                 React interface
   lib/settings.ts    what the Settings panel can change, with defaults (palettes are in lib/theme.ts)
   lib/colors.ts      works out the window's colors from a palette, and keeps text readable on them
   lib/closing.ts     asking before a tab closes, and reopening closed ones
-  lib/restore.ts     opening the last tabs again at startup
+  lib/restore.ts     opening the last tabs, or the default session, at startup
   lib/activity.ts    marks on background tabs
   lib/snippets.ts    saved commands
   lib/focus.ts       gives the keyboard back to the terminal after clicks elsewhere
