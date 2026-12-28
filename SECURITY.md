@@ -137,9 +137,8 @@ there are (it is padded to 4 KiB blocks).
 
 ### Known limitations
 
-* A handful of transitive Rust dependencies (`zbus`/`zvariant` on Linux via the
-  keychain library, `chrono`) are flagged **unmaintained**, not vulnerable.
-  Nothing can be upgraded to fix that yet.
+* A few transitive Rust dependencies, such as `chrono`, are flagged
+  **unmaintained**, not vulnerable. Nothing can be upgraded to fix that yet.
 * Tauri's `freezePrototype` option is not enabled: xterm.js's WebGL renderer
   assigns to inherited properties and the app doesn't start when it is on.
 * Release builds are not code-signed unless you provide signing secrets

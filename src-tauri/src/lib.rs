@@ -2,6 +2,7 @@ mod commands;
 #[cfg(test)]
 mod e2e_tests;
 mod error;
+mod keychain;
 mod keystore;
 mod local;
 mod localfs;
@@ -27,7 +28,6 @@ use crate::store::Store;
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .setup(|app| {
             // Open the vault in the background; the keychain can be slow.
@@ -82,6 +82,7 @@ pub fn run() {
             commands::terminal_folder,
             commands::terminal_busy,
             commands::text_save,
+            commands::link_open,
             commands::hostkey_respond,
             commands::sftp_home,
             commands::sftp_list,

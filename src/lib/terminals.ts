@@ -7,9 +7,9 @@ import { WebLinksAddon } from "@xterm/addon-web-links";
 import { WebglAddon } from "@xterm/addon-webgl";
 import { Terminal, type ITerminalOptions } from "@xterm/xterm";
 import { readText, writeText } from "@tauri-apps/plugin-clipboard-manager";
-import { openUrl } from "@tauri-apps/plugin-opener";
 import { api } from "./api";
-import { confirmAction } from "./dialogs";
+import { confirmAction, toast } from "./dialogs";
+import { errorText } from "./format";
 import { isMac, isWindows } from "./platform";
 import { isTerminalReply } from "./replies";
 import { appShortcut } from "./shortcuts";
@@ -195,7 +195,7 @@ export function createTerminal(id: string, theme: Theme, conptyBuild?: number, p
   term.loadAddon(search);
   term.loadAddon(
     new WebLinksAddon((_event, uri) => {
-      if (/^https?:\/\//i.test(uri)) void openUrl(uri);
+      if (/^https?:\/\//i.test(uri)) void api.links.open(uri).catch((e) => toast("error", errorText(e)));
     }),
   );
 

@@ -42,6 +42,7 @@ src-tauri/src/
   vault.rs           the encrypted file format
   store.rs           saved data on top of the vault: lock, unlock, import of older files
   keystore.rs        where the vault key lives (the OS keychain)
+  keychain.rs        reading and writing the keychain on each system
   commands.rs        the commands the interface calls
   e2e_tests.rs       end-to-end tests against a real SSH server
 ```
